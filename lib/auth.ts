@@ -1,10 +1,11 @@
-import NextAuth from 'next-auth';
+import NextAuth, { type Session } from 'next-auth';
+import { headers } from 'next/headers';
 import GitHub from 'next-auth/providers/github';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import { db } from './db/client';
 import { encrypt } from './crypto/encryption';
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+const nextAuth = NextAuth({
   adapter: PrismaAdapter(db),
   providers: [
     GitHub({
@@ -70,3 +71,64 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   session: { strategy: 'database' },
 });
+
+export const { handlers, signIn, signOut } = nextAuth;
+
+/**
+ * Resolve the current user's session.
+ *
+ * Browsers use the Auth.js session cookie. Native clients (the Flutter app) send the
+ * same database session token as `Authorization: Bearer <token>`; it is issued by
+ * /api/mobile/auth/device/poll and lives in the same `Session` table, so every API
+ * route that calls auth() works for both without changes.
+ */
+export async function auth(): Promise<Session | null> {
+  const bearer = await bearerSession();
+  if (bearer) return bearer;
+  return nextAuth.auth();
+}
+
+export function bearerToken(authorization: string | null | undefined): string | null {
+  if (!authorization?.startsWith('Bearer ')) return null;
+  const token = authorization.slice(7).trim();
+  return token.length >= 32 && token.length <= 128 ? token : null;
+}
+
+async function bearerSession(): Promise<Session | null> {
+  let token: string | null = null;
+  try {
+    token = bearerToken((await headers()).get('authorization'));
+  } catch {
+    return null; // called outside a request scope
+  }
+  if (!token) return null;
+
+  const row = await db.session.findUnique({
+    where: { sessionToken: token },
+    select: {
+      expires: true,
+      user: {
+        select: {
+          id: true, name: true, email: true, image: true,
+          githubUsername: true, xp: true, level: true, streak: true,
+        },
+      },
+    },
+  });
+  if (!row || row.expires < new Date()) return null;
+
+  const { user } = row;
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      image: user.image,
+      githubUsername: user.githubUsername,
+      xp: user.xp,
+      level: user.level,
+      streak: user.streak,
+    } as Session['user'],
+    expires: row.expires.toISOString(),
+  };
+}
