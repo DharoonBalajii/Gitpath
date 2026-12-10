@@ -5,6 +5,7 @@ import { db } from '@/lib/db/client';
 import { fail } from '@/lib/mobile/session';
 import { displayStreak, parseTzOffset } from '@/lib/progress/rules';
 import { nextLessonFor } from '@/lib/mobile/courses';
+import { countMistakes, recentActivity } from '@/lib/mobile/activity';
 import type { APIResponse } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,9 @@ export async function GET(req: Request) {
   const userId = session?.user?.id;
   if (!userId) return fail('Unauthorized', 401);
 
-  const [user, enrollments, myRepos, discover] = await Promise.all([
+  const now = new Date();
+  const tz = parseTzOffset(req.headers.get('x-timezone-offset'));
+  const [user, enrollments, myRepos, discover, activity, reviewCount] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
       select: { id: true, name: true, image: true, githubUsername: true, xp: true, level: true, streak: true, lastActiveAt: true },
@@ -46,10 +49,12 @@ export async function GET(req: Request) {
       take: 10,
       select: courseCard,
     }),
+    recentActivity(userId, now, tz),
+    countMistakes(userId),
   ]);
   if (!user) return fail('User not found', 404);
   const { lastActiveAt, ...me } = user;
-  const streak = displayStreak(user.streak, lastActiveAt, new Date(), parseTzOffset(req.headers.get('x-timezone-offset')));
+  const streak = displayStreak(user.streak, lastActiveAt, now, tz);
 
   const continueLearning = await Promise.all(
     enrollments.map(async (e) => ({
@@ -63,6 +68,9 @@ export async function GET(req: Request) {
 
   return NextResponse.json<APIResponse>({
     success: true,
-    data: { user: { ...me, streak }, continueLearning, myRepositories: myRepos, discover },
+    data: {
+      user: { ...me, streak }, continueLearning, myRepositories: myRepos, discover,
+      today: activity.today, week: activity.week, reviewCount,
+    },
   });
 }

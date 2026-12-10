@@ -160,3 +160,35 @@ describe('importStep', () => {
     expect(s('CLONED', 'ANALYZED', 'FAILED')).toEqual({ step: 'generate', failed: true });
   });
 });
+
+describe('summariseDays (home activity strip)', async () => {
+  const { summariseDays } = await import('@/lib/mobile/activity');
+  const now = new Date('2026-03-10T12:00:00Z');
+
+  it('returns the last 7 days, oldest first, ending today', () => {
+    const w = summariseDays([], now, 0);
+    expect(w.map((d) => d.date)).toEqual([
+      '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08', '2026-03-09', '2026-03-10',
+    ]);
+    expect(w.every((d) => !d.active && d.xp === 0)).toBe(true);
+  });
+
+  it('sums XP and lessons per day and marks zero-XP attempts as active', () => {
+    const w = summariseDays([
+      { at: new Date('2026-03-10T08:00:00Z'), xp: 40, lesson: true },
+      { at: new Date('2026-03-10T09:00:00Z'), xp: 15, lesson: false },
+      { at: new Date('2026-03-08T09:00:00Z'), xp: 0, lesson: false },
+      { at: new Date('2026-02-20T09:00:00Z'), xp: 99, lesson: true }, // too old
+    ], now, 0);
+    expect(w[6]).toEqual({ date: '2026-03-10', xp: 55, lessons: 1, active: true });
+    expect(w[4]).toEqual({ date: '2026-03-08', xp: 0, lessons: 0, active: true });
+    expect(w.reduce((n, d) => n + d.xp, 0)).toBe(55);
+  });
+
+  it('buckets by the user timezone', () => {
+    // 20:00 UTC on the 9th is 01:30 on the 10th in IST.
+    const ev = [{ at: new Date('2026-03-09T20:00:00Z'), xp: 10, lesson: false }];
+    expect(summariseDays(ev, now, 0)[5]!.xp).toBe(10);
+    expect(summariseDays(ev, now, 330)[6]!.xp).toBe(10);
+  });
+});

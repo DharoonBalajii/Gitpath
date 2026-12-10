@@ -206,7 +206,9 @@ export async function answerQuiz(userId: string, quizId: string, answer: string,
     // Vibe rewards effort once per quiz, so retrying wrong answers can't farm it.
     const vibe = firstCorrect ? VIBE.quizCorrect : previousAttempts === 0 ? VIBE.quizWrong : 0;
 
-    await tx.quizAttempt.create({ data: { userId, quizId, answer, isCorrect: grade.isCorrect, xpEarned } });
+    await tx.quizAttempt.create({
+      data: { userId, quizId, answer, isCorrect: grade.isCorrect, xpEarned, attemptedAt: opts.now },
+    });
     const activity = await applyActivity(tx, userId, xpEarned, vibe, opts);
     if (firstCorrect) await bumpMastery(tx, userId, quiz.lesson.conceptsCovered, opts.now);
     const newBadges = await awardBadges(tx, userId);

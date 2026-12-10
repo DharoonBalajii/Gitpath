@@ -147,6 +147,20 @@ describe.skipIf(!run)('progress engine (database)', () => {
     await expect(engine.answerQuiz(userId, 'nope', 'x')).rejects.toBeInstanceOf(engine.NotFoundError);
   });
 
+  it('review queue holds wrong answers until they are fixed', async () => {
+    const { countMistakes, recentActivity } = await import('@/lib/mobile/activity');
+    expect(await countMistakes(userId)).toBe(0);
+    await engine.answerQuiz(userId, quizId, 'merge', { now: day(1) });
+    await engine.answerQuiz(userId, freeQuizId, 'git log', { now: day(1) });
+    expect(await countMistakes(userId)).toBe(2);
+    await engine.answerQuiz(userId, quizId, 'rebase', { now: day(2) });
+    expect(await countMistakes(userId)).toBe(1);
+    await engine.completeLesson(userId, lessons[0]!, { now: day(2) });
+    const a = await recentActivity(userId, day(2, 20), 0);
+    expect(a.today).toMatchObject({ date: '2026-03-02', xp: 55, lessons: 1, active: true, goalMet: true });
+    expect(a.week[5]).toMatchObject({ date: '2026-03-01', xp: 0, active: true });
+  });
+
   it('awardBadgesFor awards repo badges outside lessons, once', async () => {
     expect((await engine.awardBadgesFor(userId)).map((b) => b.slug)).toEqual(['importer']);
     expect(await engine.awardBadgesFor(userId)).toEqual([]);
