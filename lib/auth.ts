@@ -1,4 +1,5 @@
 import NextAuth, { type Session } from 'next-auth';
+import { bearerToken } from '@/lib/utils/bearer';
 import { headers } from 'next/headers';
 import GitHub from 'next-auth/providers/github';
 import { PrismaAdapter } from '@auth/prisma-adapter';
@@ -88,11 +89,7 @@ export async function auth(): Promise<Session | null> {
   return nextAuth.auth();
 }
 
-export function bearerToken(authorization: string | null | undefined): string | null {
-  if (!authorization?.startsWith('Bearer ')) return null;
-  const token = authorization.slice(7).trim();
-  return token.length >= 32 && token.length <= 128 ? token : null;
-}
+export { bearerToken };
 
 async function bearerSession(): Promise<Session | null> {
   let token: string | null = null;

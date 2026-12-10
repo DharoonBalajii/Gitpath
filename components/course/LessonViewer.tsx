@@ -80,8 +80,9 @@ export function LessonViewer({
     startTransition(async () => {
       const res = await fetch(`/api/lessons/${lesson.id}/complete`, { method: 'POST' });
       const data = await res.json() as { success: boolean; data?: { xpEarned: number; alreadyCompleted?: boolean } };
-      if (data.success && !data.data?.alreadyCompleted) {
-        setCompleted(true);
+      if (!data.success) return;
+      setCompleted(true); // also when it was already completed elsewhere (e.g. in the app)
+      if (!data.data?.alreadyCompleted) {
         setXpEarned(data.data?.xpEarned ?? 0);
         setShowXP(true);
         setTimeout(() => setShowXP(false), 3000);

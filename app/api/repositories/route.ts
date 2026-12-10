@@ -3,6 +3,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
+import { awardBadgesFor } from '@/lib/progress/engine';
 import { db } from '@/lib/db/client';
 import { importRepositorySchema } from '@/lib/validators/repository';
 import { rateLimit } from '@/lib/utils/rate-limit';
@@ -175,6 +176,9 @@ export async function POST(req: NextRequest) {
         userId: session.user.id,
       });
     }
+
+    // Importing can unlock the "Explorer"/"Polyglot" badges.
+    await awardBadgesFor(session.user.id).catch((e) => console.error('[repositories] badge award failed', e));
 
     return NextResponse.json<APIResponse>({ success: true, data: repository }, { status: 201 });
   } catch (err) {

@@ -18,7 +18,8 @@
     "worker:dev": "tsx watch workers/index.ts",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:db": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgresql://gitpath_test:gitpath_test_local@localhost:5433/gitpath_test} vitest run"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.7.2",

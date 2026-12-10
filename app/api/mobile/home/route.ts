@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { fail } from '@/lib/mobile/session';
+import { displayStreak, parseTzOffset } from '@/lib/progress/rules';
 import { nextLessonFor } from '@/lib/mobile/courses';
 import type { APIResponse } from '@/lib/types/index';
 
@@ -14,7 +15,7 @@ const courseCard = {
   repository: { select: { id: true, fullName: true, owner: true, language: true, stars: true } },
 } as const;
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return fail('Unauthorized', 401);
@@ -22,7 +23,7 @@ export async function GET() {
   const [user, enrollments, myRepos, discover] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, image: true, githubUsername: true, xp: true, level: true, streak: true },
+      select: { id: true, name: true, image: true, githubUsername: true, xp: true, level: true, streak: true, lastActiveAt: true },
     }),
     db.enrollment.findMany({
       where: { userId },
@@ -47,6 +48,8 @@ export async function GET() {
     }),
   ]);
   if (!user) return fail('User not found', 404);
+  const { lastActiveAt, ...me } = user;
+  const streak = displayStreak(user.streak, lastActiveAt, new Date(), parseTzOffset(req.headers.get('x-timezone-offset')));
 
   const continueLearning = await Promise.all(
     enrollments.map(async (e) => ({
@@ -60,6 +63,6 @@ export async function GET() {
 
   return NextResponse.json<APIResponse>({
     success: true,
-    data: { user, continueLearning, myRepositories: myRepos, discover },
+    data: { user: { ...me, streak }, continueLearning, myRepositories: myRepos, discover },
   });
 }

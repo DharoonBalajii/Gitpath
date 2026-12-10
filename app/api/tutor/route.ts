@@ -73,7 +73,8 @@ export async function POST(req: NextRequest) {
   // Get or create tutor session
   let tutorSession;
   if (sessionId) {
-    tutorSession = await db.tutorSession.findUnique({ where: { id: sessionId } });
+    // Only continue a conversation that belongs to this user and repository.
+    tutorSession = await db.tutorSession.findFirst({ where: { id: sessionId, userId, repositoryId } });
   }
   if (!tutorSession) {
     tutorSession = await db.tutorSession.create({

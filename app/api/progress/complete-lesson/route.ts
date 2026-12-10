@@ -1,73 +1,31 @@
-// POST /api/progress/complete-lesson
-// Marks a lesson as COMPLETED for the user, awards lesson XP, bumps vibe score.
-// Idempotent: calling twice keeps the highest XP earned, doesn't double-award.
+// POST /api/progress/complete-lesson { lessonId } — used by the lesson template.
+// Same rules as /api/lessons/[id]/complete (lib/progress/engine). A client-sent `quizXp` is
+// ignored: quiz XP is awarded per answer by /api/progress/quiz-answer.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { auth } from '@/lib/auth';
-import { db } from '@/lib/db/client';
-import { levelFromXp } from '@/lib/utils/xp';
+import { completeLesson, NotFoundError } from '@/lib/progress/engine';
+import { parseTzOffset } from '@/lib/progress/rules';
 
 export const dynamic = 'force-dynamic';
+
+const bodySchema = z.object({ lessonId: z.string().min(1) });
 
 export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
-  const userId = session.user.id;
-
-  let body: { lessonId: string; quizXp?: number };
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ success: false, error: 'lessonId required' }, { status: 422 });
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON' }, { status: 400 });
-  }
-  const { lessonId, quizXp = 0 } = body;
-  if (!lessonId) return NextResponse.json({ success: false, error: 'lessonId required' }, { status: 422 });
-
-  const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
-    select: { xpReward: true, conceptsCovered: true },
-  });
-  if (!lesson) return NextResponse.json({ success: false, error: 'Lesson not found' }, { status: 404 });
-
-  // Idempotency check
-  const existing = await db.userProgress.findUnique({ where: { userId_lessonId: { userId, lessonId } } });
-  if (existing?.status === 'COMPLETED') {
-    return NextResponse.json({ success: true, data: { alreadyCompleted: true } });
-  }
-
-  const totalXp = lesson.xpReward + quizXp;
-
-  await db.userProgress.upsert({
-    where: { userId_lessonId: { userId, lessonId } },
-    create: { userId, lessonId, status: 'COMPLETED', completedAt: new Date(), xpEarned: totalXp },
-    update: { status: 'COMPLETED', completedAt: new Date(), xpEarned: totalXp },
-  });
-
-  // Award lesson XP (quiz XP was already awarded per-answer)
-  const vibeGain = 50; // completing a lesson = big vibe boost
-  const user = await db.user.update({
-    where: { id: userId },
-    data: {
-      xp: { increment: lesson.xpReward },
-      vibeScore: { increment: vibeGain },
-      lastActiveAt: new Date(),
-    },
-    select: { xp: true, vibeScore: true },
-  });
-
-  const newLevel = levelFromXp(user.xp);
-  await db.user.update({ where: { id: userId }, data: { level: newLevel } });
-
-  // Mark concepts from this lesson as at least "introduced"
-  for (const slug of lesson.conceptsCovered) {
-    await db.conceptMastery.upsert({
-      where: { userId_conceptSlug: { userId, conceptSlug: slug } },
-      create: { userId, conceptSlug: slug, level: 1, lastSeenAt: new Date() },
-      update: { lastSeenAt: new Date() },
+    const r = await completeLesson(session.user.id, parsed.data.lessonId, {
+      tzOffset: parseTzOffset(req.headers.get('x-timezone-offset')),
     });
+    return NextResponse.json({ success: true, data: { ...r, newLevel: r.level } });
+  } catch (err) {
+    if (err instanceof NotFoundError) return NextResponse.json({ success: false, error: err.message }, { status: 404 });
+    throw err;
   }
-
-  return NextResponse.json({ success: true, data: { xpEarned: totalXp, newLevel, vibeScore: user.vibeScore } });
 }

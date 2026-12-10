@@ -5,11 +5,12 @@ import { headers } from 'next/headers';
 import { auth, bearerToken } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { fail } from '@/lib/mobile/session';
+import { dayNumber, displayStreak, parseTzOffset, xpProgressInLevel } from '@/lib/progress/rules';
 import type { APIResponse } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return fail('Unauthorized', 401);
@@ -19,7 +20,7 @@ export async function GET() {
       where: { id: userId },
       select: {
         id: true, name: true, email: true, image: true, githubUsername: true,
-        xp: true, level: true, streak: true, createdAt: true,
+        xp: true, level: true, streak: true, lastActiveAt: true, createdAt: true,
       },
     }),
     db.userProgress.count({ where: { userId, status: 'COMPLETED', lessonId: { not: null } } }),
@@ -38,12 +39,16 @@ export async function GET() {
   if (!user) return fail('User not found', 404);
 
   const earnedAt = new Map(earned.map((b) => [b.badgeId, b.awardedAt]));
+  const progress = xpProgressInLevel(user.xp, user.level);
+  const { lastActiveAt, ...publicUser } = user;
+  const tz = parseTzOffset(req.headers.get('x-timezone-offset'));
+  const streak = displayStreak(user.streak, lastActiveAt, new Date(), tz);
   const rank = (await db.user.count({ where: { xp: { gt: user.xp } } })) + 1;
 
   return NextResponse.json<APIResponse>({
     success: true,
     data: {
-      user,
+      user: { ...publicUser, streak },
       stats: {
         rank,
         lessonsCompleted,
@@ -51,8 +56,9 @@ export async function GET() {
         quizAccuracy: attempts ? Math.round((correct / attempts) * 100) : null,
         coursesStarted: enrollments.length,
         coursesCompleted: enrollments.filter((e) => e.completedAt).length,
-        xpToNextLevel: user.level * 500 - user.xp,
-        levelProgress: (user.xp % 500) / 500,
+        xpToNextLevel: Math.max(0, progress.needed - progress.current),
+        levelProgress: progress.pct / 100,
+        activeToday: lastActiveAt ? dayNumber(lastActiveAt, tz) === dayNumber(new Date(), tz) : false,
       },
       badges: badges.map((b) => ({
         id: b.id, slug: b.slug, name: b.name, description: b.description, icon: b.icon,

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { fail } from '@/lib/mobile/session';
+import { importStep } from '@/lib/progress/rules';
 import type { APIResponse } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
@@ -24,13 +25,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!repo) return fail('Repository not found', 404);
 
   const course = repo.courses[0] ?? null;
-  const failed =
-    repo.cloneStatus === 'FAILED' || repo.analysisStatus === 'FAILED' || course?.generationStatus === 'FAILED';
-  const step =
-    repo.cloneStatus !== 'CLONED' ? 'clone'
-    : repo.analysisStatus !== 'ANALYZED' ? 'analyze'
-    : course?.generationStatus === 'COMPLETED' || course?.generationStatus === 'PARTIAL' ? 'ready'
-    : 'generate';
+  const { step, failed } = importStep({
+    cloneStatus: repo.cloneStatus,
+    analysisStatus: repo.analysisStatus,
+    courseStatus: course?.generationStatus ?? null,
+  });
 
   return NextResponse.json<APIResponse>({
     success: true,

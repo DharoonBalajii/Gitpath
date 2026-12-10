@@ -1,13 +1,14 @@
 // GET /api/progress — user dashboard data
 
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
+import { displayStreak, parseTzOffset } from '@/lib/progress/rules';
 import { db } from '@/lib/db/client';
 import type { APIResponse, UserDashboard } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json<APIResponse>({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -18,7 +19,7 @@ export async function GET() {
   const [user, enrollments, badges, conceptMastery, recentProgress] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, image: true, xp: true, level: true, streak: true },
+      select: { id: true, name: true, image: true, xp: true, level: true, streak: true, lastActiveAt: true },
     }),
     db.enrollment.findMany({
       where: { userId },
@@ -65,13 +66,20 @@ export async function GET() {
     return NextResponse.json<APIResponse>({ success: false, error: 'User not found' }, { status: 404 });
   }
 
+  const [totalLessonsCompleted, quizAttempts, quizCorrect, reposCompleted] = await Promise.all([
+    db.userProgress.count({ where: { userId, status: 'COMPLETED', lessonId: { not: null } } }),
+    db.quizAttempt.count({ where: { userId } }),
+    db.quizAttempt.count({ where: { userId, isCorrect: true } }),
+    db.enrollment.count({ where: { userId, completedAt: { not: null } } }),
+  ]);
+  const streak = displayStreak(user.streak, user.lastActiveAt, new Date(), parseTzOffset(req.headers.get('x-timezone-offset')));
   const stats = {
-    totalLessonsCompleted: recentProgress.length,
+    totalLessonsCompleted,
     totalXP: user.xp,
-    totalReposLearned: enrollments.filter((e) => e.completedAt !== null).length,
-    avgQuizScore: 0, // computed separately if needed
-    currentStreak: user.streak,
-    longestStreak: user.streak,
+    totalReposLearned: reposCompleted,
+    avgQuizScore: quizAttempts ? Math.round((quizCorrect / quizAttempts) * 100) : 0,
+    currentStreak: streak,
+    longestStreak: streak, // no history column yet
   };
 
   const dashboard: UserDashboard = {
