@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import { levelFromXp } from '@/lib/utils/xp';
 
 export const dynamic = 'force-dynamic';
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
   }
 
   const quiz = await db.quiz.findUnique({
-    where: { id: quizId },
+    where: { id: quizId, lesson: { module: { course: { repository: readableBy(userId) } } } },
     include: { lesson: { select: { conceptsCovered: true } } },
   });
   if (!quiz) return NextResponse.json({ success: false, error: 'Quiz not found' }, { status: 404 });

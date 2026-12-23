@@ -3,6 +3,7 @@
 import { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,11 @@ export async function GET(
   }
 
   const { id } = await params;
+  const where = { id, AND: readableBy(session.user.id) };
+
+  if (!(await db.repository.findUnique({ where, select: { id: true } }))) {
+    return new Response('Repository not found', { status: 404 });
+  }
 
   const encoder = new TextEncoder();
   let closed = false;
@@ -36,7 +42,7 @@ export async function GET(
         if (closed) return;
         try {
           const repo = await db.repository.findUnique({
-            where: { id },
+            where,
             select: {
               cloneStatus: true,
               analysisStatus: true,

@@ -3,6 +3,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import type { APIResponse, UserDashboard } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ export async function GET() {
       select: { id: true, name: true, image: true, xp: true, level: true, streak: true },
     }),
     db.enrollment.findMany({
-      where: { userId },
+      where: { userId, course: { repository: readableBy(userId) } },
       orderBy: { lastAccessAt: 'desc' },
       take: 10,
       include: {
@@ -54,7 +55,7 @@ export async function GET() {
       include: { concept: { select: { name: true, category: true } } },
     }),
     db.userProgress.findMany({
-      where: { userId, status: 'COMPLETED' },
+      where: { userId, status: 'COMPLETED', lesson: { module: { course: { repository: readableBy(userId) } } } },
       orderBy: { completedAt: 'desc' },
       take: 10,
       select: { completedAt: true, xpEarned: true, lesson: { select: { title: true } } },

@@ -2,8 +2,11 @@
 // GET  /api/repositories — list repositories with generation status
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { isPublicRepository } from '@/lib/github';
+import { readableBy } from '@/lib/queries/repository-access';
 import { importRepositorySchema } from '@/lib/validators/repository';
 import { rateLimit } from '@/lib/utils/rate-limit';
 import { verifyTurnstile } from '@/lib/turnstile';
@@ -21,9 +24,11 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, Number(searchParams.get('page') ?? 1));
   const pageSize = Math.min(20, Number(searchParams.get('pageSize') ?? 10));
   const skip = (page - 1) * pageSize;
+  const where = readableBy(session.user.id);
 
   const [repositories, total] = await Promise.all([
     db.repository.findMany({
+      where,
       skip,
       take: pageSize,
       orderBy: { createdAt: 'desc' },
@@ -40,7 +45,7 @@ export async function GET(req: NextRequest) {
         _count: { select: { courses: true } },
       },
     }),
-    db.repository.count(),
+    db.repository.count({ where }),
   ]);
 
   return NextResponse.json<APIResponse>({
@@ -54,9 +59,10 @@ export async function POST(req: NextRequest) {
   if (!session?.user?.id) {
     return NextResponse.json<APIResponse>({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
+  const userId = session.user.id;
 
   // Rate limit: 5 imports per 10 minutes per user
-  const rl = rateLimit(`import:${session.user.id}`, 5, 10 * 60 * 1000);
+  const rl = rateLimit(`import:${userId}`, 5, 10 * 60 * 1000);
   if (!rl.success) {
     return NextResponse.json<APIResponse>(
       { success: false, error: 'Rate limit exceeded. Try again later.', code: 'RATE_LIMITED' },
@@ -101,13 +107,35 @@ export async function POST(req: NextRequest) {
   }
   const fullName = `${owner}/${repoName.replace(/\.git$/, '')}`;
 
+  const findImported = () => db.repository.findUnique({ where: { fullName, AND: readableBy(userId) } });
+  // Says the same about a private repo as about one that doesn't exist
+  const notFound = () =>
+    NextResponse.json<APIResponse>(
+      { success: false, error: 'We couldn’t find a public repository at that address.', code: 'REPOSITORY_NOT_FOUND' },
+      { status: 404 },
+    );
+
   try {
-    // fullName is globally unique — courses are shared across users.
+    // fullName is globally unique — courses from public repos are shared across users.
     // If this repo already exists (imported by anyone), return it immediately.
-    const existing = await db.repository.findUnique({ where: { fullName } });
+    const existing = await findImported();
     if (existing) {
       return NextResponse.json<APIResponse>({ success: true, data: existing });
     }
+
+    // Has to come before anything that uses the server's GITHUB_TOKEN, which may be
+    // able to read private repos that this person can't
+    let isPublic: boolean;
+    try {
+      isPublic = await isPublicRepository(fullName);
+    } catch (err) {
+      console.error('[POST /api/repositories] Could not check with GitHub:', err);
+      return NextResponse.json<APIResponse>(
+        { success: false, error: 'GitHub isn’t responding right now. Try again in a few minutes.', code: 'GITHUB_API_ERROR' },
+        { status: 502 },
+      );
+    }
+    if (!isPublic) return notFound();
 
     // Fetch basic metadata from GitHub API (public, no auth required)
     let repoMeta: {
@@ -143,7 +171,7 @@ export async function POST(req: NextRequest) {
 
     const repository = await db.repository.create({
       data: {
-        userId: session.user.id,
+        userId,
         owner: owner!,
         name: repoName.replace(/\.git$/, ''),
         fullName,
@@ -172,12 +200,17 @@ export async function POST(req: NextRequest) {
       await enqueueRepositoryImport({
         repositoryId: repository.id,
         githubUrl: cloneUrl,
-        userId: session.user.id,
+        userId,
       });
     }
 
     return NextResponse.json<APIResponse>({ success: true, data: repository }, { status: 201 });
   } catch (err) {
+    // The address is taken: somebody imported it a moment ago, or it's their private repo
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const imported = await findImported();
+      return imported ? NextResponse.json<APIResponse>({ success: true, data: imported }) : notFound();
+    }
     console.error('[POST /api/repositories] Unhandled error:', err);
     const message = err instanceof Error ? err.message : 'Internal server error';
     return NextResponse.json<APIResponse>({ success: false, error: message }, { status: 500 });

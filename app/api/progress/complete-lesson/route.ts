@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import { levelFromXp } from '@/lib/utils/xp';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   if (!lessonId) return NextResponse.json({ success: false, error: 'lessonId required' }, { status: 422 });
 
   const lesson = await db.lesson.findUnique({
-    where: { id: lessonId },
+    where: { id: lessonId, module: { course: { repository: readableBy(userId) } } },
     select: { xpReward: true, conceptsCovered: true },
   });
   if (!lesson) return NextResponse.json({ success: false, error: 'Lesson not found' }, { status: 404 });

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import type { APIResponse } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +38,7 @@ export async function POST(
   }
 
   const quiz = await db.quiz.findUnique({
-    where: { id: quizId },
+    where: { id: quizId, lesson: { module: { course: { repository: readableBy(userId) } } } },
     select: { correctAnswer: true, explanation: true, xpReward: true, type: true },
   });
 

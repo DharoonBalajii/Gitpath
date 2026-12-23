@@ -56,13 +56,9 @@ async function cloneStep(repositoryId: string, githubUrl: string): Promise<strin
   }
 
   try {
-    // Use the GitHub token (if set) so private repos can be cloned over HTTPS.
-    const token = process.env.GITHUB_TOKEN;
-    const cloneUrl = token
-      ? githubUrl.replace('https://github.com/', `https://${token}@github.com/`)
-      : githubUrl;
-
-    await simpleGit().clone(cloneUrl, clonePath, ['--depth=1', '--single-branch', '--no-tags']);
+    // Without GITHUB_TOKEN, like the clone worker: it can read repositories that the
+    // person importing one can't.
+    await simpleGit().clone(githubUrl, clonePath, ['--depth=1', '--single-branch', '--no-tags']);
 
     await db.repository.update({
       where: { id: repositoryId },
