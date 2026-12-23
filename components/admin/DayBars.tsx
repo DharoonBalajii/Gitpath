@@ -7,6 +7,8 @@ interface DayBarsProps {
   title: string;
   /** What's being counted, for one and for many */
   unit: [one: string, many: string];
+  /** How to write a value, if that isn't a number of things */
+  format?: (value: number) => string;
   /** Counts by UTC day, such as { "2026-12-23": 4 }. Days with nothing can be missing. */
   data: Record<string, number>;
   /** The last day to show, as an ISO date */
@@ -20,7 +22,7 @@ const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short',
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 
 /** One bar per day. Point at a bar, or use the arrow keys, to read it. */
-export function DayBars({ title, unit, data, until, days }: DayBarsProps) {
+export function DayBars({ title, unit, format, data, until, days }: DayBarsProps) {
   const [active, setActive] = useState<number | null>(null);
 
   const last = new Date(until).getTime();
@@ -34,7 +36,8 @@ export function DayBars({ title, unit, data, until, days }: DayBarsProps) {
   });
   const total = bars.reduce((sum, bar) => sum + bar.value, 0);
   const most = Math.max(...bars.map((bar) => bar.value));
-  const count = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? unit[0] : unit[1]}`;
+  const write = format ?? ((n: number) => n.toLocaleString('en-US'));
+  const count = (n: number) => (format ? format(n) : `${write(n)} ${n === 1 ? unit[0] : unit[1]}`);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -48,7 +51,7 @@ export function DayBars({ title, unit, data, until, days }: DayBarsProps) {
     <section aria-label={title} className="panel p-6" data-line="sky">
       <h2 className="font-display text-lg font-bold">{title}</h2>
       <p className="mt-0.5 text-muted-foreground">
-        {total === 0 ? 'Nothing in this period yet.' : `${count(total)}, at most ${most.toLocaleString('en-US')} in a day.`}
+        {total === 0 ? 'Nothing in this period yet.' : `${count(total)}, at most ${write(most)} in a day.`}
       </p>
 
       {total > 0 && (
@@ -133,7 +136,7 @@ export function DayBars({ title, unit, data, until, days }: DayBarsProps) {
                   {bars.map((bar) => (
                     <tr key={bar.label}>
                       <td className="px-3 py-1.5">{bar.label}</td>
-                      <td className="px-3 py-1.5 text-right">{bar.value.toLocaleString('en-US')}</td>
+                      <td className="px-3 py-1.5 text-right">{write(bar.value)}</td>
                     </tr>
                   ))}
                 </tbody>

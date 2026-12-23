@@ -21,6 +21,7 @@ import { LogOut, RefreshCw } from 'lucide-react';
 import { LogoMark } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
+import type { AdminStats } from '@/lib/admin/stats';
 import { cn } from '@/lib/utils/cn';
 import { DayBars } from './DayBars';
 
@@ -32,31 +33,6 @@ interface UserRow {
   level: number;
   xp: number;
   createdAt?: string; // ISO string
-}
-
-interface AdminStats {
-  totalUsers: number;
-  newUsersThisWeek: number;
-  newUsersThisMonth: number;
-  totalLessonCompletions: number;
-  usersWithCompletions: number;
-  engagementRate: number;
-  totalCourses: number;
-  completedCourses: number;
-  totalQuizAttempts: number;
-  correctQuizAttempts: number;
-  quizAccuracy: number;
-  totalXpAwarded: number;
-  avgXpPerUser: number;
-  avgLevel: number;
-  maxLevel: number;
-  recentUsers: UserRow[];
-  topUsersByXp: UserRow[];
-  charts: {
-    completionsByDate: Record<string, number>;
-    signupsByDate: Record<string, number>;
-  };
-  generatedAt: string;
 }
 
 interface Props {
@@ -73,6 +49,12 @@ interface Stat {
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
+/** A single lesson costs a fraction of a cent, so small amounts get more digits */
+const usd = (n: number) =>
+  n === 0 || n >= 0.1
+    ? n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+    : `$${n.toLocaleString('en-US', { maximumSignificantDigits: 2, maximumFractionDigits: 6 })}`;
+const share = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 100);
 const joined = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -85,6 +67,7 @@ function LocalTime({ iso }: { iso: string }) {
 
 // ─── Main dashboard component ─────────────────────────────────────────────────
 export function AdminDashboardClient({ stats, adminEmail }: Props) {
+  const { ai } = stats;
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -161,9 +144,43 @@ export function AdminDashboardClient({ stats, adminEmail }: Props) {
             { label: 'Lessons finished', value: fmt(stats.totalLessonCompletions) },
             { label: 'Quiz answers', value: fmt(stats.totalQuizAttempts), note: `${fmt(stats.correctQuizAttempts)} right` },
             { label: 'Quiz accuracy', value: `${stats.quizAccuracy}%`, percent: stats.quizAccuracy },
-            { label: 'Courses generated', value: fmt(stats.completedCourses), note: `Out of ${fmt(stats.totalCourses)} started` },
+            { label: 'Courses', value: fmt(stats.completedCourses), note: `Out of ${fmt(stats.totalCourses)} started. Code was pasted ${fmt(stats.pastes)} ${stats.pastes === 1 ? 'time' : 'times'}` },
           ]}
         />
+        <StatGroup
+          title="AI"
+          stats={[
+            {
+              label: 'Spent this month',
+              value: usd(ai.month.spent),
+              percent: share(ai.month.spent, ai.month.limit),
+              note: `The limit is ${usd(ai.month.limit)}`,
+            },
+            {
+              label: 'Spent today',
+              value: usd(ai.day.spent),
+              percent: share(ai.day.spent, ai.day.limit),
+              note: `The limit is ${usd(ai.day.limit)}`,
+            },
+            {
+              label: 'Cost of a lesson',
+              value: ai.perLesson === null ? '–' : usd(ai.perLesson),
+              note: 'On average, in the last 30 days',
+            },
+            {
+              label: 'Requests',
+              value: fmt(ai.calls),
+              note: `In the last 30 days. ${ai.failed === 0 ? 'None failed' : `${fmt(ai.failed)} failed`}`,
+            },
+          ]}
+        />
+        {!ai.hasPrices && (
+          <p className="text-muted-foreground">
+            {ai.isConnected
+              ? 'Only what Claude costs is counted here, and another AI is connected.'
+              : 'No AI is connected, so lessons are made from what the code itself shows.'}
+          </p>
+        )}
         <StatGroup
           title="XP and levels"
           stats={[
@@ -189,6 +206,15 @@ export function AdminDashboardClient({ stats, adminEmail }: Props) {
             until={stats.generatedAt}
             days={30}
           />
+          <DayBars
+            title="Spent on AI, last 30 days"
+            unit={['US dollar', 'US dollars']}
+            format={usd}
+            data={ai.costByDate}
+            until={stats.generatedAt}
+            days={30}
+          />
+          <TaskTable tasks={ai.tasks} />
         </div>
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
@@ -239,6 +265,37 @@ function StatGroup({ title, stats }: { title: string; stats: Stat[] }) {
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+// ─── What the money went to ───────────────────────────────────────────────────
+function TaskTable({ tasks }: { tasks: AdminStats['ai']['tasks'] }) {
+  return (
+    <section aria-label="What AI was used for" className="panel overflow-hidden">
+      <h2 className="border-b-2 border-border px-6 py-3.5 font-display text-lg font-bold">What AI was used for</h2>
+      {tasks.length === 0 ? (
+        <p className="px-6 py-10 text-center text-muted-foreground">Nothing in the last 30 days.</p>
+      ) : (
+        <table className="w-full tabular-nums">
+          <thead className="text-left text-sm text-muted-foreground">
+            <tr>
+              <th scope="col" className="py-2.5 pl-6 pr-3 font-medium">Task</th>
+              <th scope="col" className="px-3 py-2.5 text-right font-medium">Requests</th>
+              <th scope="col" className="py-2.5 pl-3 pr-6 text-right font-medium">Cost</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y-2 divide-border border-t-2 border-border">
+            {tasks.map((task) => (
+              <tr key={task.name}>
+                <td className="py-3 pl-6 pr-3 font-semibold">{task.name}</td>
+                <td className="px-3 py-3 text-right">{fmt(task.calls)}</td>
+                <td className="py-3 pl-3 pr-6 text-right">{usd(task.cost)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }

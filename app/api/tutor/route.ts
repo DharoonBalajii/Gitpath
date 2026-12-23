@@ -1,22 +1,26 @@
-// POST /api/tutor — AI tutor chat, scoped to a specific repository
-// This is the one API that calls AI per request, but it's gated and uses streaming
+// POST /api/tutor — a question about a project, answered as it's being written
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { AIError, streamChat, type AIProblem } from '@/lib/ai';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
-import { readableBy } from '@/lib/queries/repository-access';
-import { createAIClient, AI_MODEL } from '@/lib/ai/client';
-import { buildTutorSystemPrompt } from '@/lib/ai/prompts';
+import { TUTOR } from '@/lib/lessons/prompts';
+import { tutorBackground } from '@/lib/lessons/tutor';
+import { logger } from '@/lib/logger';
+import type { APIResponse } from '@/lib/types/index';
 import { rateLimit } from '@/lib/utils/rate-limit';
-import { MAX_QUESTION_LENGTH, QUESTIONS_PER_HOUR } from '@/lib/utils/tutor';
-import type { APIResponse, RepositoryGraph, TutorMessageItem } from '@/lib/types/index';
+import { MAX_QUESTION_LENGTH, QUESTIONS_PER_HOUR, type TutorEvent } from '@/lib/utils/tutor';
 
 export const dynamic = 'force-dynamic';
 
+/** Earlier questions that are sent along, with their answers. More would cost more and rarely helps. */
+const REMEMBERED = 5;
+
 const tutorMessageSchema = z.object({
   repositoryId: z.string().cuid(),
-  message: z.string().min(1).max(MAX_QUESTION_LENGTH),
+  lessonId: z.string().cuid().optional(),
+  message: z.string().trim().min(1).max(MAX_QUESTION_LENGTH),
   sessionId: z.string().cuid().optional(),
 });
 
@@ -25,7 +29,6 @@ export async function POST(req: NextRequest) {
   if (!session?.user?.id) {
     return NextResponse.json<APIResponse>({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
-
   const userId = session.user.id;
 
   const rl = rateLimit(`tutor:${userId}`, QUESTIONS_PER_HOUR, 60 * 60 * 1000);
@@ -39,131 +42,86 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json<APIResponse>({ success: false, error: 'Invalid JSON' }, { status: 400 });
-  }
-
-  const parsed = tutorMessageSchema.safeParse(body);
+  const parsed = tutorMessageSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json<APIResponse>({ success: false, error: 'Validation error' }, { status: 422 });
   }
+  const { repositoryId, lessonId, message, sessionId } = parsed.data;
 
-  const { repositoryId, message, sessionId } = parsed.data;
+  const background = await tutorBackground(userId, repositoryId, lessonId);
+  if (background === null) {
+    return NextResponse.json<APIResponse>({ success: false, error: 'Repository not found' }, { status: 404 });
+  }
 
-  const repoGraph = await db.repositoryGraph.findUnique({
-    where: { repositoryId, repository: readableBy(userId) },
-    select: {
-      conceptTags: true,
-      architectureType: true,
-      complexity: true,
-      files: true,
-      components: true,
-      apiRoutes: true,
-      envVars: true,
-      repository: { select: { fullName: true } },
+  const conversation =
+    (sessionId && (await db.tutorSession.findUnique({ where: { id: sessionId, userId, repositoryId } }))) ||
+    (await db.tutorSession.create({ data: { userId, repositoryId } }));
+  const earlier = await earlierMessages(conversation.id);
+  await db.tutorMessage.create({ data: { sessionId: conversation.id, userId, role: 'USER', content: message } });
+
+  const stopped = new AbortController();
+  async function* reply(): AsyncGenerator<TutorEvent> {
+    // Sent first, so an answer that gets stopped part way still belongs to the conversation
+    yield { sessionId: conversation.id };
+
+    let answer = '';
+    let problem: AIProblem | null = null;
+    try {
+      const pieces = streamChat({
+        task: 'tutor',
+        userId,
+        instructions: TUTOR,
+        background: background!,
+        messages: [...earlier, { role: 'user', content: message }],
+        signal: stopped.signal,
+      });
+      for await (const delta of pieces) {
+        answer += delta;
+        yield { delta };
+      }
+    } catch (error) {
+      if (!(error instanceof AIError)) logger.error('[tutor] Could not answer', { error: String(error) });
+      problem = error instanceof AIError ? error.problem : 'failed';
+    }
+
+    // Also when it was stopped, because that much of it has been read
+    if (answer) await db.tutorMessage.create({ data: { sessionId: conversation.id, userId, role: 'ASSISTANT', content: answer } });
+    yield problem ? { error: problem } : { done: true, sessionId: conversation.id };
+  }
+
+  const events = reply();
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await events.next();
+      if (done) controller.close();
+      else controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+    },
+    // They pressed stop, or closed the page. Reads on to the end, which comes right away
+    // now, so that what was written until here gets saved and counted.
+    async cancel() {
+      stopped.abort();
+      while (!(await events.next()).done);
     },
   });
 
-  if (!repoGraph) {
-    return NextResponse.json<APIResponse>(
-      { success: false, error: 'Repository graph not found. Analysis must complete first.' },
-      { status: 404 },
-    );
-  }
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', ...limitHeaders },
+  });
+}
 
-  // Get or create tutor session
-  let tutorSession;
-  if (sessionId) {
-    tutorSession = await db.tutorSession.findUnique({ where: { id: sessionId, userId, repositoryId } });
-  }
-  if (!tutorSession) {
-    tutorSession = await db.tutorSession.create({
-      data: { userId, repositoryId },
-    });
-  }
-
-  // Load last 10 messages for context
-  const history = await db.tutorMessage.findMany({
-    where: { sessionId: tutorSession.id },
-    orderBy: { createdAt: 'asc' },
-    take: 10,
+/** The latest questions that got an answer, oldest first */
+async function earlierMessages(sessionId: string): Promise<{ role: 'user' | 'assistant'; content: string }[]> {
+  const latest = await db.tutorMessage.findMany({
+    where: { sessionId },
+    orderBy: { createdAt: 'desc' },
+    take: REMEMBERED * 2,
     select: { role: true, content: true },
   });
-
-  // Save user message
-  await db.tutorMessage.create({
-    data: {
-      sessionId: tutorSession.id,
-      userId,
-      role: 'USER',
-      content: message,
-    },
-  });
-
-  const graph = repoGraph as unknown as RepositoryGraph & { repository: { fullName: string } };
-  const systemPrompt = buildTutorSystemPrompt(graph, repoGraph.repository.fullName);
-
-  const messages: TutorMessageItem[] = [
-    ...history.map((h) => ({
-      role: h.role.toLowerCase() as 'user' | 'assistant',
-      content: h.content,
-    })),
-    { role: 'user' as const, content: message },
-  ];
-
-  // Stream the AI response
-  const ai = createAIClient();
-  const stream = await ai.chat.completions.create({
-    model: AI_MODEL,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...messages.map((m) => ({ role: m.role, content: m.content })),
-    ],
-    max_tokens: 1024,
-    temperature: 0.4,
-    stream: true,
-  });
-
-  const encoder = new TextEncoder();
-  let fullResponse = '';
-
-  const responseStream = new ReadableStream({
-    async start(controller) {
-      // Sent first, so an answer that gets stopped part way still belongs to the conversation
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sessionId: tutorSession.id })}\n\n`));
-
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta.content ?? '';
-        if (delta) {
-          fullResponse += delta;
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`));
-        }
-      }
-
-      // Save assistant response to DB
-      await db.tutorMessage.create({
-        data: {
-          sessionId: tutorSession.id,
-          userId,
-          role: 'ASSISTANT',
-          content: fullResponse,
-        },
-      });
-
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, sessionId: tutorSession.id })}\n\n`));
-      controller.close();
-    },
-  });
-
-  return new Response(responseStream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-      ...limitHeaders,
-    },
+  // One without an answer would leave two questions in a row
+  return latest.reverse().flatMap((message, i, all) => {
+    const answer = all[i + 1];
+    if (message.role !== 'USER' || answer?.role !== 'ASSISTANT') return [];
+    return [{ role: 'user' as const, content: message.content }, { role: 'assistant' as const, content: answer.content }];
   });
 }

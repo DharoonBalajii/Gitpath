@@ -13,8 +13,9 @@ import { Button } from '@/components/ui/button';
 import type { LineColor } from '@/lib/line/colors';
 import type { Point } from '@/lib/line/geometry';
 import { motionTokens, springs } from '@/lib/motion-tokens';
-import type { GeneratedQuiz } from '@/lib/types/index';
+import type { LessonDone, Question } from '@/lib/learning/types';
 import { cn } from '@/lib/utils/cn';
+import type { KnownAnswers } from './quiz-marking';
 import { QuizBlock, type QuizScore } from './QuizBlock';
 
 type Finish =
@@ -35,22 +36,21 @@ interface LessonEndProps {
   /** Without an id nothing is saved, as in the demo */
   lessonId?: string;
   xpReward: number;
-  quizzes: GeneratedQuiz[];
-  quizIds?: string[];
+  questions: Question[];
+  /** The right answers, in the demo */
+  answers?: KnownAnswers;
   /** The colour of this lesson's module */
   line: LineColor;
   /** Finished on an earlier visit */
   alreadyDone: boolean;
   /** The only lesson left to do in its course */
   completesCourse: boolean;
-  /** The learner's level when the page loaded */
-  level?: number;
   next: NextStep;
 }
 
 /** The quiz, then the point where this lesson joins the main line. */
 export function LessonEnd({
-  lessonId, xpReward, quizzes, quizIds, line, level, ...page
+  lessonId, xpReward, questions, answers, line, ...page
 }: LessonEndProps) {
   const router = useRouter();
   const [finish, setFinish] = useState<Finish>({ status: 'todo' });
@@ -70,18 +70,13 @@ export function LessonEnd({
       const response = await fetch('/api/progress/complete-lesson', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lessonId, quizXp: quiz?.xp ?? 0 }),
+        body: JSON.stringify({ lessonId }),
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error ?? 'Not saved');
 
-      const { alreadyCompleted, newLevel } = result.data;
-      setFinish({
-        status: 'done',
-        xp: (alreadyCompleted ? 0 : xpReward) + (quiz?.xp ?? 0),
-        quiz,
-        newLevel: level !== undefined && newLevel > level ? newLevel : null,
-      });
+      const { xp, level, leveledUp }: LessonDone = result.data;
+      setFinish({ status: 'done', xp, quiz, newLevel: leveledUp ? level : null });
       // So the course map and dashboard are up to date when you go back
       router.refresh();
     } catch {
@@ -91,7 +86,7 @@ export function LessonEnd({
 
   return (
     <>
-      {quizzes.length > 0 && (
+      {questions.length > 0 && (
         <section id="quiz" aria-labelledby="quiz-title">
           <h2 id="quiz-title" className="display-md">
             Quiz
@@ -101,7 +96,7 @@ export function LessonEnd({
               ? 'You’ve finished this lesson, so this one’s just for practice.'
               : 'Get through this to complete the lesson. Every right answer earns XP.'}
           </p>
-          <QuizBlock quizzes={quizzes} quizIds={quizIds} onComplete={complete} />
+          <QuizBlock questions={questions} answers={answers} onComplete={complete} />
         </section>
       )}
 
@@ -109,7 +104,7 @@ export function LessonEnd({
         finish={finish}
         wasDone={wasDone}
         completesCourse={completesCourse}
-        hasQuiz={quizzes.length > 0}
+        hasQuiz={questions.length > 0}
         xpReward={xpReward}
         line={line}
         next={next}

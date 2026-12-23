@@ -11,11 +11,13 @@ interface StatusEvent {
   analysisStatus: string;
   courseStatus: string | null;
   courseId: string | null;
+  /** Why it failed, for whoever is waiting */
+  reason: string | null;
   done: boolean;
 }
 
 /**
- * Imports a repository and tracks the clone → analyze → generate pipeline
+ * Imports a repository and tracks the download → analyze → generate pipeline
  * via the SSE status stream. Shared by the URL form and the repo picker.
  */
 export function useRepositoryImport() {
@@ -112,7 +114,7 @@ export function useRepositoryImport() {
             eventSource.close();
             redirect.current = setTimeout(() => router.push(`/learn/${status.courseId}`), 800);
           } else if (status.courseStatus === 'FAILED') {
-            setError('Course generation failed. Please try again.');
+            setError(status.reason ?? 'The course couldn’t be built. Try again.');
             setState('error');
             eventSource.close();
           } else if (status.courseStatus === 'GENERATING') {

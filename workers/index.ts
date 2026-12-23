@@ -1,26 +1,16 @@
 // Worker entry point — run with: tsx workers/index.ts
 // Keep this process separate from the Next.js server
 
-import { startCloneWorker } from './clone.worker';
-import { startAnalysisWorker } from './analysis.worker';
-import { startCourseGenerationWorker } from './course-generation.worker';
+import '../lib/load-env';
+import { startImportWorker } from './import.worker';
 
-console.log('[Workers] Starting all workers...');
+const worker = startImportWorker();
+console.log('[Workers] Waiting for imports');
 
-const cloneWorker = startCloneWorker();
-const analysisWorker = startAnalysisWorker();
-const courseWorker = startCourseGenerationWorker();
-
-console.log('[Workers] All workers running');
-
-// Graceful shutdown
+// Finishes what it's doing before it stops
 async function shutdown(signal: string) {
   console.log(`[Workers] Received ${signal}, shutting down...`);
-  await Promise.all([
-    cloneWorker.close(),
-    analysisWorker.close(),
-    courseWorker.close(),
-  ]);
+  await worker.close();
   process.exit(0);
 }
 

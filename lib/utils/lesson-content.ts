@@ -51,8 +51,8 @@ export function readDecisions(value: unknown): ArchitecturalDecision[] {
 }
 
 /**
- * Whether the generator gave up on this lesson and saved a stand-in. The text
- * comes from placeholderLesson() in lib/ai/generator.ts.
+ * Whether this is a stand-in for a lesson that couldn't be written. Courses from before
+ * lessons were written one by one can still have them.
  */
 export function isUnwritten(explanation: string): boolean {
   return explanation.includes('Detailed content is being generated');

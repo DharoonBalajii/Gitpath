@@ -46,6 +46,10 @@ export async function deleteAccount(userId: string, requestedBy?: Date): Promise
   await removeClones(userId);
 
   await db.$transaction([
+    // Code they pasted in was only ever for them. Cascades to its lessons.
+    db.repository.deleteMany({ where: { userId, source: 'SNIPPET' } }),
+    // How much AI they used on each day. Not linked to the user either.
+    db.aISpend.deleteMany({ where: { key: { endsWith: `/${userId}` } } }),
     // Courses are educational content, not personal data: they stay, without an owner
     db.repository.updateMany({ where: { userId }, data: { userId: null } }),
     // Not linked to the user in the schema, so the cascade below doesn't reach them

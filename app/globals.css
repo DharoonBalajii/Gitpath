@@ -273,6 +273,48 @@
     transition-duration: 0.04s;
   }
 
+  /* A range input drawn as a line with a stop on it. --reach is how far along it is, from 0 to 1. */
+  .line-slider {
+    --thumb: 26px;
+    @apply h-8 cursor-pointer appearance-none bg-transparent;
+  }
+  .line-slider::-webkit-slider-runnable-track {
+    height: 10px;
+    border-radius: 5px;
+    background: linear-gradient(
+      to right,
+      hsl(var(--line)) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--reach)),
+      hsl(var(--track)) 0
+    );
+  }
+  .line-slider::-moz-range-track {
+    height: 10px;
+    border-radius: 5px;
+    background: hsl(var(--track));
+  }
+  .line-slider::-moz-range-progress {
+    height: 10px;
+    border-radius: 5px;
+    background: hsl(var(--line));
+  }
+  .line-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: -8px;
+    border-radius: 50%;
+    border: 5px solid hsl(var(--line));
+    background: hsl(var(--stop));
+  }
+  .line-slider::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: var(--thumb);
+    border-radius: 50%;
+    border: 5px solid hsl(var(--line));
+    background: hsl(var(--stop));
+  }
+
   .skeleton {
     @apply animate-shimmer rounded-lg;
     background: linear-gradient(

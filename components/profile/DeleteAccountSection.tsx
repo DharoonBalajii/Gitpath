@@ -19,13 +19,13 @@ const FAILED = 'That didn’t go through. Check your connection, then try again.
 const dialogs: Record<Mode, { title: string; body: string; confirm: string; busy: string }> = {
   schedule: {
     title: 'Schedule your account for deletion?',
-    body: `Your progress, XP, quiz history and tutor conversations will be deleted in ${GRACE_DAYS} days. You can change your mind here any time before then.`,
+    body: `Your progress, XP, quiz history, pasted code and tutor conversations will be deleted in ${GRACE_DAYS} days. You can change your mind here any time before then.`,
     confirm: 'Schedule deletion',
     busy: 'Scheduling…',
   },
   now: {
     title: 'Delete your account now?',
-    body: 'Your progress, XP, quiz history and tutor conversations will be deleted straight away. This can’t be undone.',
+    body: 'Your progress, XP, quiz history, pasted code and tutor conversations will be deleted straight away. This can’t be undone.',
     confirm: 'Delete my account',
     busy: 'Deleting…',
   },
@@ -119,7 +119,7 @@ export function DeleteAccountSection({ deletesOn }: Props) {
       ) : (
         <>
           <p className="mt-2 max-w-xl text-pretty leading-relaxed text-muted-foreground">
-            This removes your progress, XP, quiz history and tutor conversations. Courses you imported stay public.
+            This removes your progress, XP, quiz history, pasted code and tutor conversations. Courses you imported stay public.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button variant="outline" onClick={ask('schedule')}>

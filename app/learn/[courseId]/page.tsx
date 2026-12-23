@@ -12,6 +12,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { readableBy } from '@/lib/queries/repository-access';
 import { courseProgress } from '@/lib/utils/course-progress';
+import { countLessons } from '@/lib/utils/count-lessons';
 
 type Props = { params: Promise<{ courseId: string }> };
 
@@ -34,7 +35,7 @@ export default async function CoursePage({ params }: Props) {
   const course = await db.course.findUnique({
     where: { id: courseId, repository: readableBy(userId) },
     include: {
-      repository: { select: { fullName: true, githubUrl: true } },
+      repository: { select: { fullName: true, githubUrl: true, source: true } },
       modules: {
         where: { lessons: { some: {} } },
         orderBy: { order: 'asc' },
@@ -56,6 +57,8 @@ export default async function CoursePage({ params }: Props) {
   });
 
   if (!course) notFound();
+  // Pasted code has a page of its own
+  if (course.repository.source === 'SNIPPET') redirect('/paste');
 
   const modules = course.modules.map((module) => ({
     id: module.id,
@@ -69,7 +72,7 @@ export default async function CoursePage({ params }: Props) {
   const minutes = modules.flatMap((m) => m.lessons).reduce((sum, l) => sum + l.estimatedMinutes, 0);
 
   const facts = [
-    `${total} ${total === 1 ? 'lesson' : 'lessons'}`,
+    countLessons(total),
     `about ${duration(minutes)}`,
     `${course.difficulty.toLowerCase()} level`,
   ];
@@ -107,7 +110,7 @@ export default async function CoursePage({ params }: Props) {
                 />
               </div>
               <p className="mt-3 text-muted-foreground">
-                {done} of {total} lessons done
+                {done} of {countLessons(total)} done
               </p>
 
               {next ? (
@@ -158,7 +161,7 @@ export default async function CoursePage({ params }: Props) {
               />
             ) : (
               <p className="rounded-2xl border-2 border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
-                The lessons for this course are still being written. Check back in a few minutes.
+                The lessons for this course are still being planned. Check back in a minute.
               </p>
             )}
           </section>

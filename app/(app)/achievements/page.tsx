@@ -8,6 +8,7 @@ import { db } from '@/lib/db/client';
 import type { LineColor } from '@/lib/line/colors';
 import { badgeLines, type BadgeKind, type BadgeLine } from '@/lib/utils/badges';
 import { cn } from '@/lib/utils/cn';
+import { currentStreak } from '@/lib/utils/streak';
 
 export const metadata: Metadata = { title: 'Achievements' };
 
@@ -24,16 +25,16 @@ export default async function AchievementsPage() {
   const userId = session.user.id;
 
   const [user, lessons, repos, badges, awarded] = await Promise.all([
-    db.user.findUnique({ where: { id: userId }, select: { xp: true, level: true, streak: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { xp: true, level: true, streak: true, lastActiveAt: true } }),
     db.userProgress.count({ where: { userId, status: 'COMPLETED' } }),
-    db.repository.count({ where: { userId } }),
+    db.repository.count({ where: { userId, source: 'GITHUB' } }),
     db.badge.findMany(),
     db.userBadge.findMany({ where: { userId }, select: { badgeId: true } }),
   ]);
 
   const lines = badgeLines(
     badges,
-    { lessons, repos, streak: user?.streak ?? 0, level: user?.level ?? 1 },
+    { lessons, repos, streak: user ? currentStreak(user) : 0, level: user?.level ?? 1 },
     new Set(awarded.map((a) => a.badgeId)),
   );
   const stops = lines.flatMap((line) => line.stops);

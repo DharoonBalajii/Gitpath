@@ -4,14 +4,15 @@ import { courseProgress } from '@/lib/utils/course-progress';
 
 /**
  * The repositories this user imported, newest first, with their course and how
- * far they've got. Only ever returns the user's own repositories.
+ * far they've got. Only ever returns the user's own repositories, and not the
+ * code they pasted in, which has a page of its own.
  *
  * Progress comes from finished lessons rather than from enrollments, because
  * finishing a lesson doesn't create an enrollment.
  */
 export const getMyRepositories = cache(async (userId: string) => {
   const repositories = await db.repository.findMany({
-    where: { userId },
+    where: { userId, source: 'GITHUB' },
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,

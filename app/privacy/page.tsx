@@ -78,7 +78,8 @@ export default function PrivacyPage() {
         <p className="pt-2"><strong className="text-foreground">2.2 Learning & Activity Data</strong></p>
         <p>As you use the platform, we store:</p>
         <LegalList items={[
-          'Repositories you import and courses generated from them',
+          'Repositories you import, code you paste in, and the lessons generated from them',
+          'LeetCode problems you mark as solved or stuck',
           'Lesson progress, quiz attempts, and answers',
           'XP points, level, streak, and vibe score',
           'Concepts marked as introduced, practiced, or mastered',
@@ -110,7 +111,7 @@ export default function PrivacyPage() {
         <LegalList items={[
           'Provide, operate, and improve the Gitpath platform',
           'Authenticate your account and maintain your session securely',
-          'Clone and analyse repositories you explicitly import to generate AI-powered courses',
+          'Download and analyse repositories you explicitly import, and code you paste in, to generate AI-powered courses',
           'Track and display your learning progress, XP, level, and achievements',
           'Calculate and display leaderboard rankings',
           'Send important service communications (account changes, security notices)',
@@ -129,13 +130,16 @@ export default function PrivacyPage() {
       {/* 4. GitHub & Repository Data */}
       <LegalSection id="github" title="4. GitHub & Repository Data">
         <p>
-          When you import a repository, {COMPANY_NAME} temporarily clones the repository to a secure server for
+          When you import a repository, {COMPANY_NAME} temporarily downloads the repository to a secure server for
           static analysis and AI course generation. This is the most sensitive part of our data processing, and
           we handle it carefully:
         </p>
         <LegalList items={[
-          'We only clone repositories that you explicitly submit via the import form',
-          'The local clone is deleted from our servers immediately after course generation completes — whether generation succeeds or fails. Only the generated course content (lessons, quizzes) is kept in the database.',
+          'We only download repositories that you explicitly submit via the import form',
+          'The downloaded copy is deleted from our servers as soon as it has been analysed — whether that succeeds or fails',
+          'What we keep in our database is the course content (lessons, quizzes), the functions and excerpts that lessons are about, and a list of the project’s files and how they depend on each other',
+          'A lesson is written when someone opens it for the first time. Until then we also keep the files that lesson is about. They are deleted once it has been written.',
+          'Code that you paste in is stored with the lessons made from it. Only you can see it, and you can delete it at any time.',
           'For private repositories, we use your encrypted GitHub OAuth token stored in our database using AES-256-GCM encryption',
           'We do not share repository contents with any third party except the AI model provider you configure (e.g., Google AI Studio, or your own self-hosted model)',
           'Generated course content is stored in our database and remains publicly accessible as educational material, even after you delete your account',
@@ -152,17 +156,18 @@ export default function PrivacyPage() {
       <LegalSection id="ai" title="5. AI Processing & Third-Party Models">
         <p>
           {COMPANY_NAME} sends repository code excerpts and analysis results to an AI language model to generate
-          course content. We use a pool of AI providers in priority order:
+          course content. Depending on how the service is configured, that is one of these:
         </p>
         <LegalList items={[
-          'Primary: Google Gemini (AI Studio) — up to 6 API keys rotated automatically for capacity',
-          'Secondary backup: OpenRouter — used only when all Gemini daily quotas are exhausted',
-          'Optional backup: DeepSeek V3 — if configured',
+          'Anthropic (Claude)',
+          'Google Gemini (AI Studio), with OpenRouter as a backup when its daily quotas are exhausted, and DeepSeek if configured',
           'Self-hosted models on Vast.ai or local Ollama can also be configured — in that case no code leaves your infrastructure',
         ]} />
         <p>Regarding what is sent and how it is handled:</p>
         <LegalList items={[
-          'Code sent to AI models is limited to relevant file snippets (up to 4 KB per file, max 5 files per lesson) — we do not send the entire repository',
+          'Code sent to AI models is limited to what a lesson is about: a single function, or up to 24,000 characters from a few files — we do not send the entire repository. To plan a course, we send the names of files and functions.',
+          'When you use the AI tutor, or ask for feedback on an explanation in your own words, what you write is sent together with the lesson it is about',
+          'If using Anthropic, your data is subject to Anthropic\'s commercial terms and privacy policy at anthropic.com/legal',
           'If using Google Gemini, your data is subject to Google\'s API terms and privacy policy at ai.google.dev/terms',
           'If using OpenRouter, your data is subject to OpenRouter\'s privacy policy at openrouter.ai/privacy',
           'AI-generated course content is educational in nature and may contain inaccuracies — always verify code before using in production',
@@ -179,7 +184,7 @@ export default function PrivacyPage() {
         <p className="pt-2">We may share data in the following limited circumstances:</p>
         <LegalList items={[
           'Service providers: Companies that help us operate the platform (hosting, analytics, error tracking) under strict data processing agreements',
-          'AI providers: Code excerpts sent to configured AI models for course generation (see Section 5)',
+          'AI providers: Code excerpts, and what you write to the AI tutor, sent to configured AI models (see Section 5)',
           'Legal requirements: When required by law, court order, or to protect our rights and the safety of users',
           'Business transfers: In connection with a merger, acquisition, or sale of assets, with appropriate notice to you',
           'With your consent: Any other sharing will only occur with your explicit consent',
@@ -217,7 +222,8 @@ export default function PrivacyPage() {
         <LegalList items={[
           'Account data (name, email, profile): Retained while your account is active',
           'Learning progress, XP, streak, quiz attempts: Retained while your account is active',
-          'Cloned repository files: Deleted from our servers immediately after course generation completes or fails — not stored beyond the processing window',
+          'Downloaded repository files: Deleted from our servers as soon as they have been analysed, except for the files that unwritten lessons are about, which are deleted once those lessons have been written (see Section 4)',
+          'Code you paste in: Retained until you delete it or your account',
           'Generated course content (lessons, quizzes): Retained indefinitely as public educational material, disassociated from your identity after account deletion',
           'Server logs and error reports: Retained for up to 90 days',
           'Anonymised analytics: May be retained indefinitely in aggregated, non-identifiable form',
@@ -254,7 +260,8 @@ export default function PrivacyPage() {
         <LegalList items={[
           'Your name, email address, profile picture, and GitHub username',
           'All learning progress, XP, streak, level, and vibe score',
-          'All quiz attempts and answers',
+          'All quiz attempts and answers, your review schedule, and the LeetCode problems you marked',
+          'All code you pasted in, and the lessons made from it',
           'All concept mastery records',
           'All AI tutor conversation history',
           'Your GitHub OAuth token (encrypted)',

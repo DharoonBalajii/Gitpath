@@ -18,6 +18,8 @@ export interface ActiveImport {
   analysisStatus?: string;
   courseStatus?: string | null;
   courseId?: string | null;
+  /** Why it failed */
+  reason?: string | null;
 }
 
 const STORAGE_KEY = 'gitpath_imports';
@@ -106,6 +108,7 @@ export function ImportProgressBanner() {
           analysisStatus: string;
           courseStatus: string | null;
           courseId: string | null;
+          reason: string | null;
           done: boolean;
         };
         upsertImport(imp.id, {
@@ -113,6 +116,7 @@ export function ImportProgressBanner() {
           analysisStatus: data.analysisStatus,
           courseStatus: data.courseStatus,
           courseId: data.courseId,
+          reason: data.reason,
         });
         if (data.done) {
           es.close();
@@ -232,14 +236,14 @@ export function ImportProgressBanner() {
                 <>
                   <ImportSteps step={stepIndex(imp)} className="mt-5" />
                   <p className="mt-4 flex justify-between gap-3 text-sm text-muted-foreground">
-                    Usually 5 to 15 minutes
+                    Usually a minute or two
                     <ElapsedTimer startedAt={imp.startedAt} />
                   </p>
                 </>
               )}
 
               {failed && (
-                <p className="mt-3 text-muted-foreground">Import the repo again from your dashboard to retry.</p>
+                <p className="mt-3 text-muted-foreground">{imp.reason ?? 'Import the repo again from your dashboard to retry.'}</p>
               )}
 
               {done && imp.courseId && (

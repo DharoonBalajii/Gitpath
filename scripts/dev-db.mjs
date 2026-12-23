@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const databaseDir = join(__dirname, '..', '.pgdata');
 const DB_NAME = 'gitpath';
-const PORT = 5432;
+const PORT = Number(process.env.DEV_DB_PORT ?? 5432);
 
 const pg = new EmbeddedPostgres({
   databaseDir,

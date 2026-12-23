@@ -7,8 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { motionTokens } from '@/lib/motion-tokens';
 import type { CodeSnippet } from '@/lib/types/index';
-import { cn } from '@/lib/utils/cn';
+import { splitFilename } from '@/lib/utils/code';
 import { CodeBlock } from './CodeBlock';
+import { InlineCode } from './InlineCode';
+import { StepStops } from './StepStops';
 
 const MODES = [
   { value: 'stacked', label: 'All at once', icon: Layers },
@@ -40,13 +42,19 @@ export function CodeWalkthrough({ snippets }: { snippets: CodeSnippet[] }) {
 }
 
 function Snippet({ snippet }: { snippet: CodeSnippet }) {
+  const { path, line } = splitFilename(snippet.filename);
   return (
     <div>
-      {snippet.explanation && <p className="mb-4 text-[1.0625rem] leading-[1.75]">{snippet.explanation}</p>}
+      {snippet.explanation && (
+        <p className="mb-4 text-[1.0625rem] leading-[1.75]">
+          <InlineCode>{snippet.explanation}</InlineCode>
+        </p>
+      )}
       <CodeBlock
         code={snippet.code}
         language={snippet.language}
-        filename={snippet.filename}
+        filename={path}
+        firstLine={line}
         highlight={snippet.highlight}
       />
     </div>
@@ -66,28 +74,7 @@ function Stepper({ snippets }: { snippets: CodeSnippet[] }) {
 
   return (
     <div className="animate-rise">
-      {/* A stop for each step */}
-      <div className="mb-5 flex items-center gap-4">
-        <ol className="flex items-center">
-          {snippets.map((_, i) => (
-            <li key={i} className="flex items-center">
-              {i > 0 && <span aria-hidden className={cn('h-2 w-8 transition-colors duration-300', i <= step ? 'bg-line' : 'bg-track')} />}
-              <button
-                type="button"
-                onClick={() => go(i)}
-                aria-label={`Step ${i + 1}`}
-                aria-current={i === step ? 'step' : undefined}
-                className={cn(
-                  'grid h-9 w-9 place-items-center rounded-full border-4 font-display text-sm font-bold transition-colors duration-300',
-                  i <= step ? 'border-line bg-line text-line-foreground' : 'border-track text-muted-foreground hover:border-line',
-                )}
-              >
-                {i + 1}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <StepStops count={snippets.length} current={step} onPick={go} className="mb-5" />
 
       <div className="overflow-hidden">
         <AnimatePresence mode="wait" initial={false} custom={direction}>

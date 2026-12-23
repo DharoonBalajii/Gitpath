@@ -1,187 +1,185 @@
 # Gitpath
 
-> Turn any GitHub repository into an interactive learning course.
+**Understand the code you didn’t write.**
 
-**Gitpath** analyzes a repository's code structure, generates structured lessons using a self-hosted AI model, and delivers a Duolingo-style learning experience — with XP, quizzes, an AI tutor, and concept graphs.
+AI writes a working function in seconds. Gitpath makes sure you can also explain it. Paste some code or
+import a GitHub project, follow the logic step by step, answer questions about it, and practice the same
+idea on LeetCode.
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
+  <img src="docs/images/lesson-light.png" width="720" alt="A lesson in Gitpath: a function with the current line lit up, a button to go one step further, and the value of every variable at that moment">
+</picture>
 
-## Architecture Overview
+## What it does
 
+- **Finds the logic.** It reads JavaScript, TypeScript, Python, Java and Go, and recognizes 37 ideas that
+  most code is built from, such as lookup tables, sliding windows, retries and memoization.
+- **Runs it.** You go through the code line by line and see every variable change.
+- **Asks you about it.** What does this call return? What is `left` after line 4? What changes if `<`
+  becomes `<=`? These answers come from running the code, not from what a model thinks it does.
+- **Suggests LeetCode problems.** 130 problems are matched to the ideas. Get a question about sliding
+  windows wrong, and that’s what you practice next.
+- **Remembers what you know.** Every idea has a level on your skill map, and questions come back after 1, 3,
+  7, 21 and 60 days.
+- **Explains the whole project.** Lessons about how files work together, and a tutor that knows the lesson
+  you have open.
+
+You can try it without an account at `/demo/lesson`.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["GitHub project<br/>or pasted code"] --> B["Read into<br/>syntax trees"]
+  B --> C["Ideas recognized<br/>by rules"]
+  C --> D["Course planned"]
+  D -- "someone opens a lesson" --> E["Claude Haiku<br/>writes it, once"]
+  E --> F["Example runs<br/>in a sandbox"]
+  F --> G["Step player<br/>and quizzes"]
+  G --> H["Skill map, reviews,<br/>LeetCode problems"]
 ```
-User imports GitHub URL
-        ↓
-Repository cloned (shallow, depth=1)
-        ↓
-Static analysis (ts-morph, file system)  ← NO AI
-        ↓
-RepositoryGraph stored in PostgreSQL
-        ↓
-AI generates course ONCE (Qwen Coder via Ollama/vLLM)
-        ↓
-Lessons stored permanently in DB
-        ↓
-All future users read from cache — AI never called again
-```
 
-### Key Principle: AI is called exactly once per repository, not on every request.
+The rule behind the design: **a model only does what nothing else can.** Everything that can be computed is
+computed, because that’s free, and because it’s right.
 
----
+| Part | How it’s done | AI |
+|---|---|---|
+| Finding functions worth a lesson | tree-sitter turns each file into a syntax tree, and rules recognize the ideas ([lib/logic/code](lib/logic/code)) | No |
+| Running the code | QuickJS in WebAssembly, without access to the network or files, with limits on time and memory ([lib/logic/run](lib/logic/run)) | No |
+| Questions about what code does | Made from the recorded run. For “what if”, one operator is changed and the code runs again ([lib/logic/questions.ts](lib/logic/questions.ts)) | No |
+| LeetCode problems, levels, reviews | A library of ideas and spaced repetition ([lib/logic/patterns](lib/logic/patterns), [lib/learning](lib/learning)) | No |
+| Explaining the code, and asking why it’s done this way | One request per lesson, when it’s opened for the first time ([lib/lessons](lib/lessons)) | Yes |
+| Tutor, and feedback on your own explanation | One request per message | Yes |
 
-## Tech Stack
+A model that writes quizzes sometimes gets the answer wrong. So every question that Claude writes is given
+back to it without the answer, and it’s only used if Claude picks the same option again.
 
-| Layer | Technology |
+## What it costs
+
+A lesson is written when someone opens it for the first time, and everyone after that reads the same one.
+With Claude Haiku 5.5, that comes to about:
+
+| | Estimated cost |
 |---|---|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS |
-| Backend | Next.js API Routes |
-| Database | Supabase PostgreSQL + Prisma ORM |
-| Auth | NextAuth.js v5 + GitHub OAuth |
-| Queue | BullMQ + Redis |
-| Static Analysis | ts-morph, glob |
-| AI | Qwen Coder 32B via Ollama/vLLM (self-hosted) |
-| Deployment | AWS Lightsail, Docker, GitHub Actions |
+| Import a project and plan its course | $0.002 |
+| A lesson about one function | $0.002 |
+| A lesson about how files work together | $0.003 |
+| A whole project, if every lesson gets opened | $0.04 |
+| Opening a lesson again, quizzes, reviews, LeetCode suggestions | nothing |
 
----
+These are calculated from the prices and from how long requests usually are. `pnpm ai:check` measures it
+with your own key, for less than a cent.
 
-## Getting Started
+Three limits keep a mistake or a busy day from getting expensive: $5 a month, $0.50 a day, and $0.10 a day for
+each person. The most that a request could cost is set aside in the database before it’s sent, so many
+requests at once can’t go over a limit together. When a limit is reached, the app goes on without AI. The
+admin page shows what was spent and on what.
 
-### Prerequisites
+## Run it on your computer
 
-- Node.js 22+
-- pnpm 9+
-- PostgreSQL (or Supabase account)
-- Redis
-- Ollama with `qwen2.5-coder:32b` model
-
-### 1. Clone & install
+You need [Node.js](https://nodejs.org) 22 or newer and [pnpm](https://pnpm.io).
 
 ```bash
-git clone https://github.com/yourorg/gitpath
-cd gitpath
+git clone https://github.com/DharoonBalajii/Gitpath.git
+cd Gitpath
 pnpm install
+cp .env.example .env
 ```
 
-### 2. Configure environment
+Put a secret into `AUTH_SECRET` in `.env`. You can make one with `openssl rand -base64 32`.
+
+Start the database, and leave it running. It comes with the project, so there’s nothing to install:
 
 ```bash
-cp .env.example .env.local
-# Edit .env.local with your values
+pnpm db:local
 ```
 
-### 3. Set up database
+If something else uses port 5432, run `DEV_DB_PORT=5433 pnpm db:local` instead, and change the port in
+`DATABASE_URL` and `DIRECT_URL` in `.env` too.
+
+In a second terminal, create the tables and start the app:
 
 ```bash
-pnpm db:generate   # generate Prisma client
-pnpm db:migrate    # run migrations
-pnpm db:seed       # seed badges & concepts
-```
-
-### 4. Start AI model (Ollama)
-
-```bash
-ollama pull qwen2.5-coder:32b
-ollama serve
-```
-
-### 5. Start Redis
-
-```bash
-redis-server
-# or: docker run -p 6379:6379 redis:7-alpine
-```
-
-### 6. Start workers (separate terminal)
-
-```bash
-pnpm worker:dev
-```
-
-### 7. Start the app
-
-```bash
+pnpm db:push
+pnpm db:seed
 pnpm dev
 ```
 
-Open http://localhost:3000
+Then open http://localhost:3000/api/dev-login. That signs you in as a test user, and only works on your own
+computer.
 
----
+### Connect Claude
 
-## Project Structure
-
-```
-gitpath/
-├── app/                    # Next.js App Router
-│   ├── api/               # REST API routes
-│   ├── dashboard/         # Dashboard page
-│   ├── learn/             # Course + Lesson pages
-│   └── (auth)/            # Auth pages
-├── components/             # React components
-│   ├── course/            # Lesson viewer, flow diagrams
-│   ├── dashboard/         # Import form, repo cards
-│   ├── quiz/              # Quiz engine
-│   ├── tutor/             # AI tutor chat
-│   ├── layout/            # Sidebar, topbar
-│   └── ui/               # shadcn/ui primitives
-├── lib/
-│   ├── ai/               # AI client, prompts, generator
-│   ├── analyzer/         # Static analysis (no AI)
-│   ├── db/              # Prisma client
-│   ├── queue/           # BullMQ queues
-│   ├── auth.ts          # NextAuth config
-│   ├── types/           # TypeScript types
-│   ├── utils/           # Utilities
-│   └── validators/      # Zod schemas
-├── workers/              # Background workers
-│   ├── clone.worker.ts  # Git clone jobs
-│   ├── analysis.worker.ts # Static analysis jobs
-│   ├── course-generation.worker.ts # AI generation jobs
-│   └── index.ts         # Worker entry point
-├── prisma/
-│   ├── schema.prisma    # Database schema
-│   └── seed.ts          # Seed data
-├── Dockerfile           # App container
-├── Dockerfile.worker    # Worker container
-└── docker-compose.yml  # Local development stack
-```
-
----
-
-## Database Schema
-
-14 tables covering users, repositories, courses, lessons, quizzes, progress, concepts, gamification, and AI jobs. See [prisma/schema.prisma](prisma/schema.prisma).
-
----
-
-## API Endpoints
-
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/api/repositories` | Import a GitHub repository |
-| `GET` | `/api/repositories` | List repositories |
-| `GET` | `/api/repositories/:id` | Get repository details + graph |
-| `GET` | `/api/repositories/:id/status` | SSE status stream |
-| `GET` | `/api/lessons/:id` | Get lesson content |
-| `POST` | `/api/lessons/:id/complete` | Mark lesson done, award XP |
-| `POST` | `/api/quiz/:id/attempt` | Submit quiz answer |
-| `POST` | `/api/tutor` | AI tutor chat (SSE streaming) |
-| `GET` | `/api/progress` | User dashboard data |
-
----
-
-## Deployment (AWS Lightsail)
+Without AI you still get the step player, the quizzes from running code, and the LeetCode suggestions. For
+written explanations and the tutor, connect Claude:
 
 ```bash
-# Build and push Docker images (automated via GitHub Actions on push to main)
-# SSH into Lightsail instance
-ssh user@your-lightsail-ip
-
-# On the server
-cd /opt/gitpath
-docker compose up -d
-docker compose exec app npx prisma migrate deploy
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
 
-See [.github/workflows/ci.yml](.github/workflows/ci.yml) for the full CI/CD pipeline.
+With `ant auth login`, also set `AI_PROVIDER="claude"` in `.env`. With a key in `ANTHROPIC_API_KEY`, that’s
+not needed. Restart the app, and run `pnpm ai:check` to see if it works.
+
+Gemini, OpenRouter, DeepSeek and models of your own work too, see [.env.example](.env.example). The spending
+limits only count what Claude costs.
+
+### Sign in with GitHub
+
+Create an OAuth app at https://github.com/settings/developers with the callback URL
+`http://localhost:3000/api/auth/callback/github`, and put its ID and secret into `GITHUB_CLIENT_ID` and
+`GITHUB_CLIENT_SECRET`.
+
+## Put it online
+
+All it needs is a server with [Docker](https://docs.docker.com/engine/install/). The database, the queue and
+the app run on it together. On the server:
+
+```bash
+git clone https://github.com/DharoonBalajii/Gitpath.git
+cd Gitpath
+cp .env.example .env
+```
+
+Fill in the [settings](#settings-for-a-server) in `.env`, then build and start everything:
+
+```bash
+docker compose build
+docker compose up -d postgres redis
+docker compose run --rm worker pnpm db:push
+docker compose run --rm worker pnpm db:seed
+docker compose up -d
+```
+
+The app is now at port 3000. For your own domain with HTTPS, put a web server such as
+[Caddy](https://caddyserver.com) in front of it, which gets the certificate by itself:
+
+```bash
+caddy reverse-proxy --from gitpath.example.com --to localhost:3000
+```
+
+Imports run in a worker of their own. Start more workers if there are many imports:
+`docker compose up -d --scale worker=3`. They share nothing but the database and the queue.
+
+### Settings for a server
+
+- [ ] `AUTH_SECRET`, new and random
+- [ ] `NEXTAUTH_URL`, the address of the site, such as `https://gitpath.example.com`
+- [ ] `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` of an OAuth app with your address in its callback URL
+- [ ] `ANTHROPIC_API_KEY`, and the `AI_…_BUDGET_USD` limits if the usual ones don’t suit you
+- [ ] `ADMIN_PASSWORD` and `ADMIN_JWT_SECRET`, both new and random. Who may sign in at `/admin` is listed in
+      [lib/admin/auth.ts](lib/admin/auth.ts).
+- [ ] `CRON_SECRET`, and the daily job below
+
+`docker-compose.yml` sets the addresses of the database and the queue itself.
+
+### Updates
+
+On the server, `git pull`, build the images again, run `db:push`, and start everything like above.
+
+Or let GitHub do it: on a push to `main`, [ci.yml](.github/workflows/ci.yml) tests the project and builds the
+images. With the secrets `LIGHTSAIL_HOST`, `LIGHTSAIL_USER` and `LIGHTSAIL_SSH_KEY` it also updates an AWS
+Lightsail server, where the project has to be in `/opt/github2course`.
 
 ### Daily account deletion
 
@@ -199,25 +197,61 @@ runs it unless the server does, so set it up once:
 
 Each run leaves its result in the system log: `journalctl -t gitpath-deletion`.
 
----
+## Built with
 
-## Environment Variables
+Next.js 15, React 19, TypeScript, Tailwind CSS, PostgreSQL with Prisma, NextAuth, tree-sitter, QuickJS,
+ts-morph, and the Claude API. BullMQ and Redis are optional.
 
-See [.env.example](.env.example) for all required variables.
+```
+app/                 Pages and API routes
+components/          React components
+lib/
+├── logic/           The logic engine: reads code, recognizes ideas, runs examples, makes questions
+│   ├── code/        Syntax trees, facts about a function, the rules
+│   ├── run/         The sandbox and the recording of each step
+│   └── patterns/    37 ideas, 130 LeetCode problems, and questions for each idea
+├── lessons/         Writes lessons, checks quizzes, and gives feedback
+├── ai/              The only way to a model: spending limits, saved answers, Claude or another provider
+├── course/          Plans a course for a project or for pasted code
+├── learning/        Answers, levels, reviews, and what to practice next
+├── pipeline/        Imports a project
+└── analyzer/        How the files of a project depend on each other
+workers/             Imports from the queue, if you use one
+prisma/              The database schema
+scripts/             The local database, the pattern library, and the AI check
+```
 
----
+[understand.txt](understand.txt) goes through the files one by one.
 
-## Production Checklist
+### Commands
 
-- [ ] `AUTH_SECRET` set to a strong random value
-- [ ] GitHub OAuth App created and credentials set
-- [ ] Supabase project created, `DATABASE_URL` and `DIRECT_URL` configured
-- [ ] Redis deployed (Upstash or self-hosted)
-- [ ] AI model running on Vast.ai instance with `AI_BASE_URL` configured
-- [ ] HTTPS configured on Lightsail (Caddy or nginx with Let's Encrypt)
-- [ ] `CLONE_BASE_DIR` points to a disk with sufficient space
-- [ ] Prisma migrations run: `prisma migrate deploy`
-- [ ] Seed data populated: `pnpm db:seed`
-- [ ] Worker process running separately from Next.js
-- [ ] `CRON_SECRET` set, and the [daily account deletion](#daily-account-deletion) line in the server's crontab
-- [ ] GitHub Actions secrets configured (`LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY`)
+| | |
+|---|---|
+| `pnpm test` | All tests. None of them needs a database, a key or the internet. |
+| `pnpm type-check` | TypeScript |
+| `pnpm lint` | ESLint |
+| `pnpm ai:check` | Two real lessons and an answer from the tutor with your key, and what they cost |
+| `pnpm patterns:build` | Runs all examples again and saves their questions. Needed after a change in `lib/logic/patterns`. |
+| `pnpm db:push` | Brings the database up to date with `prisma/schema.prisma` |
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/repositories` | Import a project from GitHub |
+| `GET` | `/api/repositories/:id/status` | How far an import is, as a stream |
+| `GET` | `/api/repositories`, `/api/repositories/:id` | Your projects |
+| `POST` | `/api/snippets` | Turn pasted code into lessons |
+| `DELETE` | `/api/snippets/:id` | Delete pasted code and its lessons |
+| `GET` | `/api/lessons/:id` | A lesson, with its questions but not their answers |
+| `POST` | `/api/lessons/:id/write` | Have a lesson written, if nobody has opened it before |
+| `POST` | `/api/lessons/:id/explain` | Feedback on an explanation in your own words |
+| `POST` | `/api/answers` | Answer a question |
+| `POST` | `/api/problems/:number` | Mark a LeetCode problem as solved or stuck |
+| `POST` | `/api/progress/complete-lesson` | Finish a lesson |
+| `GET` | `/api/progress` | Your progress |
+| `POST` | `/api/tutor` | Ask the tutor, as a stream |
+
+## Security
+
+See [SECURITY.md](SECURITY.md).

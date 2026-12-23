@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineRuns } from './code';
+import { lineRuns, splitFilename } from './code';
 import { conceptName } from './concepts';
 import { isCorrectOption } from './quiz';
 
@@ -31,6 +31,14 @@ describe('lineRuns', () => {
 
   it('handles no lines', () => {
     expect(lineRuns([])).toEqual([]);
+  });
+});
+
+describe('splitFilename', () => {
+  it('reads the line a snippet starts on', () => {
+    expect(splitFilename('lib/cart.ts:40')).toEqual({ path: 'lib/cart.ts', line: 40 });
+    expect(splitFilename('lib/cart.ts')).toEqual({ path: 'lib/cart.ts', line: 1 });
+    expect(splitFilename('')).toEqual({ path: '', line: 1 });
   });
 });
 

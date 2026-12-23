@@ -8,6 +8,8 @@ interface TutorControls {
   panelId: string;
   /** Opens or closes the panel. Focus goes back to the button that was pressed. */
   toggle: (button: HTMLElement) => void;
+  /** Opens the panel and asks something straight away */
+  ask: (question: string) => void;
 }
 
 /** Null where there's no tutor, as in the demo lesson */

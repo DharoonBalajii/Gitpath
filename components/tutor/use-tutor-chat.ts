@@ -7,6 +7,12 @@ export const FAILURES = {
   signedOut: { title: 'You’ve been signed out', help: 'Sign in again in another tab, then try again here.' },
   server: { title: 'The tutor couldn’t answer', help: 'Something went wrong on our side. Try again now, or in a few minutes.' },
   cutOff: { title: 'The answer was cut off', help: 'Try again to get all of it.' },
+  // What the AI said, see AIProblem
+  off: { title: 'The tutor isn’t set up here', help: 'Lessons, quizzes and practice all work without it.' },
+  budget: { title: 'The tutor is done for today', help: 'Today’s AI budget is used up. It starts again at midnight UTC.' },
+  busy: { title: 'The tutor is busy', help: 'A lot of people are asking right now. Try again in a minute.' },
+  refused: { title: 'The tutor won’t answer this', help: 'Try asking it another way.' },
+  failed: { title: 'The answer was cut off', help: 'Try again to get all of it.' },
 };
 type Failure = keyof typeof FAILURES;
 
@@ -36,7 +42,7 @@ export const clockTime = (timestamp: number) =>
  * A conversation with the tutor about one repo, one question at a time.
  * It lives outside the panel, so closing that loses nothing and a reply keeps arriving.
  */
-export function useTutorChat(repositoryId: string, open: boolean) {
+export function useTutorChat(repositoryId: string, lessonId: string, open: boolean) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [draft, setDraft] = useState('');
   /** Null until a reply says */
@@ -86,7 +92,7 @@ export function useTutorChat(repositoryId: string, open: boolean) {
       const response = await fetch('/api/tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repositoryId, message: question, sessionId: sessionId.current }),
+        body: JSON.stringify({ repositoryId, lessonId, message: question, sessionId: sessionId.current }),
         signal: controller.signal,
       });
       failure = response.status === 401 ? 'signedOut' : 'server';
@@ -109,6 +115,10 @@ export function useTutorChat(repositoryId: string, open: boolean) {
       for await (const event of readTutorEvents(response.body)) {
         if (event.sessionId) sessionId.current = event.sessionId;
         if (event.done) complete = true;
+        if (event.error) {
+          failure = event.error;
+          throw new Error(`The tutor stopped: ${event.error}`);
+        }
         if (event.delta) {
           answer += event.delta;
           failure = 'cutOff';

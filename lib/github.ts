@@ -1,5 +1,5 @@
 /**
- * Whether anyone can clone this GitHub repository without signing in.
+ * Whether anyone can download this GitHub repository without signing in.
  *
  * Asks the way git does, and never with a token: the server's GITHUB_TOKEN can see
  * repositories that the person importing one can't. Throws when GitHub gives no
