@@ -43,4 +43,12 @@ describe('isPublicRepository', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://github.com/owner/repo.git/info/refs?service=git-upload-pack');
     expect(JSON.stringify(fetchMock.mock.calls)).not.toMatch(/server-token|authorization/i);
   });
+
+  it('only ever asks GitHub, whatever the name is', async () => {
+    answer(404);
+    await isPublicRepository('owner@evil.example/repo?x=1#y');
+    const { host, pathname } = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(host).toBe('github.com');
+    expect(pathname).toBe('/owner%40evil.example/repo%3Fx%3D1%23y.git/info/refs');
+  });
 });

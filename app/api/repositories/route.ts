@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
-import { isPublicRepository } from '@/lib/github';
+import { isPublicRepository, repositoryPath } from '@/lib/github';
 import { canRestart, claimRestart } from '@/lib/pipeline/restart';
 import { startImport } from '@/lib/pipeline/start';
 import { readableBy } from '@/lib/queries/repository-access';
@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
     };
 
     try {
-      const ghRes = await fetch(`https://api.github.com/repos/${fullName}`, {
+      const ghRes = await fetch(`https://api.github.com/repos/${repositoryPath(fullName)}`, {
         headers: {
           Accept: 'application/vnd.github+json',
           ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),

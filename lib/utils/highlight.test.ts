@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { highlightLines } from './highlight';
 
-const plain = (html: string) => html.replace(/<[^>]+>/g, '');
+/** A line without the spans that were added. Any other tag stays, and fails the test. */
+const plain = (html: string) => html.split(/<\/?span[^>]*>/).join('');
 
 describe('colouring code', () => {
   it('marks words, strings, numbers and comments', () => {
