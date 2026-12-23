@@ -101,8 +101,8 @@ export function Hero() {
               className="mt-6 max-w-[34rem] animate-rise text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed"
               style={{ '--delay': '0.34s' } as React.CSSProperties}
             >
-              Paste a GitHub link and Gitpath turns the code into a course: short lessons, quizzes
-              and diagrams, built from the project&apos;s own files.
+              AI can write your code. Gitpath helps you understand it: paste a repo or a single
+              function, watch the logic run step by step, and get quizzed until it sticks.
             </p>
 
             <div

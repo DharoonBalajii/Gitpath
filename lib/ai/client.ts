@@ -1,6 +1,6 @@
-// AI Client — wraps any OpenAI-compatible chat endpoint (Gemini today; self-hosted
-// Qwen Coder on a GPU later). AI is ONLY called during lesson generation, never on a
-// user page request. Provider is chosen entirely by env vars — no code changes needed.
+// AI Client — wraps any OpenAI-compatible chat endpoint (Gemini, or a self-hosted
+// Qwen Coder on a GPU). Only compatible.ts uses it, for people who don't use Claude.
+// Provider is chosen entirely by env vars — no code changes needed.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 //  HOW TO SWITCH FROM GEMINI TO A SELF-HOSTED QWEN CODER ON VAST.AI

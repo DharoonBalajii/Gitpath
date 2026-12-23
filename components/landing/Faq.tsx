@@ -6,28 +6,32 @@ import { Reveal } from '@/components/Reveal';
 
 const questions = [
   {
+    q: 'I build with AI and can’t really code. Is this for me?',
+    a: 'Yes, that’s who it’s for. Import your project, or paste the one function you don’t get. You see what it does step by step in plain words, and then find out whether you can predict what it does next.',
+  },
+  {
     q: 'Is this really free?',
-    a: 'Yes. Signing up, importing repositories and taking lessons all cost nothing. A course only has to be generated once, so we can afford to cover it.',
+    a: 'Yes. Signing up, importing repositories and taking lessons all cost nothing. Each lesson only has to be written once, so we can afford to cover it.',
   },
   {
     q: 'Does it work with private repositories?',
-    a: 'Not yet. Private repo support is planned. For now you can import as many public repos as you like from your dashboard.',
+    a: 'Not yet. Private repo support is planned. For now you can import as many public repos as you like from your dashboard. You can also paste code from anywhere, and only you can see that.',
   },
   {
     q: 'How long does it take to build a course?',
-    a: 'Usually 5 to 15 minutes, depending on the size of the repo. You can leave the page while it works. Once it’s built, it opens instantly.',
+    a: 'Usually a minute or two, depending on the size of the repo. You can leave the page while it works. Each lesson is written the first time it’s opened, and the next one gets ready while you read.',
   },
   {
     q: 'Which languages and frameworks are supported?',
-    a: 'Any of them. The analysis reads file structure, imports and exports, whatever the language. Lessons are strongest for TypeScript, JavaScript, Python, Go and Rust.',
+    a: 'Lessons about logic work for JavaScript, TypeScript, Python, Java and Go. Lessons about how a project fits together work for any language.',
   },
   {
     q: 'Is my data private?',
-    a: 'Nobody else can see which repos you’ve imported or how far you’ve got in each one. Your name and XP do show on the leaderboard. We don’t sell your data, and the privacy policy has the details.',
+    a: 'Nobody else can see which repos you’ve imported, what code you’ve pasted or how far you’ve got. Your name and XP do show on the leaderboard. We don’t sell your data, and the privacy policy has the details.',
   },
   {
     q: 'Can I use my own AI key?',
-    a: 'If you host Gitpath yourself, yes. Point AI_BASE_URL at any OpenAI-compatible endpoint, such as Ollama, vLLM or a cloud provider. The hosted version uses our key.',
+    a: 'If you host Gitpath yourself, yes. It’s made for Claude Haiku, with a monthly budget that you set. It also works with any OpenAI-compatible endpoint, such as Ollama or vLLM. The hosted version uses our key.',
   },
 ];
 

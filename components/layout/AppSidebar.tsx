@@ -7,7 +7,7 @@ import { Logo } from '@/components/brand/Logo';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
-import { isActivePath, navItems } from './nav-items';
+import { isActive, navItems } from './nav-items';
 
 interface AppSidebarProps {
   user: {
@@ -29,7 +29,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
 
       <nav aria-label="Main" className="isolate mt-3 flex-1 space-y-1">
         {navItems.map((item) => {
-          const active = isActivePath(pathname, item.href);
+          const active = isActive(pathname, item);
           return (
             <Link
               key={item.href}

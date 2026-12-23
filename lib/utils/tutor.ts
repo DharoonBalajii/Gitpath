@@ -1,3 +1,4 @@
+import type { AIProblem } from '../ai/types';
 import { conceptPhrase } from './concepts';
 
 /** The longest question /api/tutor accepts, in characters */
@@ -6,11 +7,15 @@ export const MAX_QUESTION_LENGTH = 2000;
 /** How many questions /api/tutor answers for one person in an hour */
 export const QUESTIONS_PER_HOUR = 20;
 
-/**
- * Three questions to start with. The tutor knows the repo but not which lesson
- * is open, so each one has to make sense by itself.
- */
-export function starterQuestions(lesson: { title: string; files: string[]; concepts: string[] }): string[] {
+/** Three questions to start with. A lesson about one function has better ones than one about files. */
+export function starterQuestions(lesson: { title: string; files: string[]; concepts: string[]; functionName?: string }): string[] {
+  if (lesson.functionName) {
+    return [
+      `Can you walk me through ${lesson.functionName} with an example?`,
+      'Why is it done this way, and what else would work?',
+      'Which LeetCode problem should I try after this?',
+    ];
+  }
   const [file] = lesson.files;
   const [concept] = lesson.concepts;
   return [
@@ -27,6 +32,8 @@ export interface TutorEvent {
   delta?: string;
   /** Sent last, once the whole answer is saved */
   done?: boolean;
+  /** Sent last instead, if there won't be any more */
+  error?: AIProblem;
   sessionId?: string;
 }
 

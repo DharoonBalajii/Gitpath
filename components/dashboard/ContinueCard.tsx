@@ -4,6 +4,7 @@ import { CourseStrip } from '@/components/line/CourseStrip';
 import { Button } from '@/components/ui/button';
 import { moduleLine } from '@/lib/line/colors';
 import type { MyCourse } from '@/lib/queries/my-repositories';
+import { countLessons } from '@/lib/utils/count-lessons';
 
 /** The next lesson, and where it sits on its course. */
 export function ContinueCard({ course, repository }: { course: MyCourse; repository: string }) {
@@ -22,7 +23,7 @@ export function ContinueCard({ course, repository }: { course: MyCourse; reposit
 
       <CourseStrip modules={course.modules} nextId={lesson.id} size="lg" className="mt-5" />
       <p className="mt-2 text-sm text-muted-foreground">
-        {done === 0 ? `${total} lessons` : `${done} of ${total} lessons done`}
+        {done === 0 ? countLessons(total) : `${done} of ${countLessons(total)} done`}
       </p>
 
       <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">

@@ -1,4 +1,4 @@
-// GET /api/repositories/[id]/status — SSE endpoint for real-time pipeline progress
+// GET /api/repositories/[id]/status — how an import is going, as it happens (server-sent events)
 
 import { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -6,6 +6,8 @@ import { db } from '@/lib/db/client';
 import { readableBy } from '@/lib/queries/repository-access';
 
 export const dynamic = 'force-dynamic';
+
+const CHECK_EVERY_MS = 2000;
 
 export async function GET(
   _req: NextRequest,
@@ -24,72 +26,30 @@ export async function GET(
   }
 
   const encoder = new TextEncoder();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (data: object) => {
-        if (closed) return;
+      const check = async () => {
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-        } catch {
-          closed = true;
-        }
-      };
-
-      // Poll DB every 2 seconds and push status updates
-      const poll = async () => {
-        if (closed) return;
-        try {
-          const repo = await db.repository.findUnique({
-            where,
-            select: {
-              cloneStatus: true,
-              analysisStatus: true,
-              courses: {
-                select: { generationStatus: true, id: true },
-                take: 1,
-              },
-              aiJobs: {
-                orderBy: { createdAt: 'desc' },
-                take: 1,
-                select: { status: true, type: true },
-              },
-            },
-          });
-
-          if (!repo) {
-            send({ error: 'Repository not found' });
-            controller.close();
-            return;
-          }
-
-          const courseStatus = repo.courses[0]?.generationStatus ?? null;
-          const courseId = repo.courses[0]?.id ?? null;
-
-          send({
-            cloneStatus: repo.cloneStatus,
-            analysisStatus: repo.analysisStatus,
-            courseStatus,
-            courseId,
-            done: courseStatus === 'COMPLETED' || courseStatus === 'FAILED',
-          });
-
-          if (courseStatus === 'COMPLETED' || courseStatus === 'FAILED') {
+          const status = await readStatus(where);
+          if (closed) return;
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(status)}\n\n`));
+          if (status.done) {
             controller.close();
             return;
           }
         } catch {
-          // ignore transient DB errors
+          // The database was away for a moment, so try again
         }
-
-        if (!closed) setTimeout(poll, 2000);
+        if (!closed) timer = setTimeout(check, CHECK_EVERY_MS);
       };
-
-      await poll();
+      await check();
     },
     cancel() {
       closed = true;
+      clearTimeout(timer);
     },
   });
 
@@ -100,4 +60,32 @@ export async function GET(
       Connection: 'keep-alive',
     },
   });
+}
+
+async function readStatus(where: { id: string; AND: ReturnType<typeof readableBy> }) {
+  const repository = await db.repository.findUnique({
+    where,
+    select: {
+      cloneStatus: true,
+      analysisStatus: true,
+      courses: { select: { id: true, generationStatus: true, generationError: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+    },
+  });
+  const course = repository?.courses[0];
+  const reason =
+    !repository ? 'This repository is no longer here.'
+    : repository.cloneStatus === 'FAILED' ? 'We couldn’t get the code from GitHub. Import it again to retry.'
+    : repository.analysisStatus === 'FAILED' ? 'We couldn’t read the code of this project.'
+    : course?.generationStatus === 'FAILED' ? course.generationError
+    : null;
+  // There's no course yet if it failed earlier, but whoever is waiting has to know
+  const courseStatus = reason ? 'FAILED' : (course?.generationStatus ?? null);
+  return {
+    cloneStatus: repository?.cloneStatus ?? 'FAILED',
+    analysisStatus: repository?.analysisStatus ?? 'FAILED',
+    courseStatus,
+    courseId: course?.id ?? null,
+    reason,
+    done: courseStatus === 'COMPLETED' || courseStatus === 'FAILED',
+  };
 }

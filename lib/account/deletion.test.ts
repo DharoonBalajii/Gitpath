@@ -7,13 +7,13 @@ import { GET } from '../../app/api/cron/delete-accounts/route';
 import { deleteDueAccounts } from './deletion';
 
 interface User { id: string; deletionRequestedAt: Date | null }
-interface Repo { id: string; userId: string | null; clonePath: string | null }
-interface Where { id?: string; userId?: string; deletionRequestedAt?: { lte: Date } }
+interface Repo { id: string; userId: string | null; clonePath: string | null; source: 'GITHUB' | 'SNIPPET' }
+interface Where { id?: string; userId?: string; source?: Repo['source']; deletionRequestedAt?: { lte: Date } }
 
-// An in-memory stand-in for the three tables that deletion touches. Its writes wait
+// An in-memory stand-in for the four tables that deletion touches. Its writes wait
 // for $transaction, which undoes them all if one fails.
 const fake = vi.hoisted(() => {
-  const state = { users: [] as User[], repos: [] as Repo[], tutorSessions: [] as { userId: string }[] };
+  const state = { users: [] as User[], repos: [] as Repo[], tutorSessions: [] as { userId: string }[], spend: [] as string[] };
   /** Runs just before a person is deleted, so a test can make that fail or change something mid-run */
   const hooks = { beforeDelete: (_id: string) => {} };
 
@@ -33,8 +33,16 @@ const fake = vi.hoisted(() => {
     },
     repository: {
       findMany: async ({ where }: { where: Where }) => state.repos.filter((r) => r.userId === where.userId),
+      deleteMany: ({ where }: { where: Where }) => () => {
+        state.repos = state.repos.filter((r) => r.userId !== where.userId || r.source !== where.source);
+      },
       updateMany: ({ where, data }: { where: Where; data: Partial<Repo> }) => () => {
         state.repos = state.repos.map((r) => (r.userId === where.userId ? { ...r, ...data } : r));
+      },
+    },
+    aISpend: {
+      deleteMany: ({ where }: { where: { key: { endsWith: string } } }) => () => {
+        state.spend = state.spend.filter((key) => !key.endsWith(where.key.endsWith));
       },
     },
     tutorSession: {
@@ -60,11 +68,13 @@ vi.mock('../db/client', () => ({ db: fake.db }));
 const NOW = new Date('2026-12-23T03:00:00Z');
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
-/** Adds a person with one repository, named after them, and one tutor session */
+/** Adds a person with one repository, named after them, some pasted code, and one tutor session */
 function addPerson(id: string, deletionRequestedAt: Date | null, clonePath: string | null = null) {
   fake.state.users.push({ id, deletionRequestedAt });
-  fake.state.repos.push({ id: `${id}-repo`, userId: id, clonePath });
+  fake.state.repos.push({ id: `${id}-repo`, userId: id, clonePath, source: 'GITHUB' });
+  fake.state.repos.push({ id: `${id}-pasted`, userId: id, clonePath: null, source: 'SNIPPET' });
   fake.state.tutorSessions.push({ userId: id });
+  fake.state.spend.push('2026-12-23', `2026-12-23/${id}`);
 }
 const people = () => fake.state.users.map((u) => u.id);
 const ownerOf = (repoId: string) => fake.state.repos.find((r) => r.id === repoId)?.userId;
@@ -81,6 +91,7 @@ beforeEach(() => {
   fake.state.users = [];
   fake.state.repos = [];
   fake.state.tutorSessions = [];
+  fake.state.spend = [];
   fake.hooks.beforeDelete = () => {};
 });
 
@@ -137,6 +148,14 @@ describe('deleteDueAccounts', () => {
     addPerson('staying', null);
     await deleteDueAccounts();
     expect(fake.state.tutorSessions).toEqual([{ userId: 'staying' }]);
+  });
+
+  it('deletes the code they pasted in, and how much AI they used', async () => {
+    addPerson('due', daysAgo(31));
+    addPerson('staying', null);
+    await deleteDueAccounts();
+    expect(fake.state.repos.map((r) => r.id)).toEqual(['due-repo', 'staying-repo', 'staying-pasted']);
+    expect(fake.state.spend).toEqual(['2026-12-23', '2026-12-23', '2026-12-23/staying']);
   });
 
   it('keeps the repositories without an owner, and removes only that person’s clones', async () => {

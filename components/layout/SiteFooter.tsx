@@ -8,6 +8,7 @@ const columns = [
       { href: '/#how', label: 'How it works' },
       { href: '/#features', label: 'Inside a lesson' },
       { href: '/demo/lesson', label: 'Demo lesson' },
+      { href: '/logic', label: 'Library of ideas' },
     ],
   },
   {
@@ -35,7 +36,7 @@ export function SiteFooter() {
         <div className="flex flex-col justify-between gap-10 md:flex-row">
           <div>
             <Logo />
-            <p className="mt-3 text-muted-foreground">Built for engineers, by engineers.</p>
+            <p className="mt-3 text-muted-foreground">Understand the code you ship.</p>
           </div>
           <div className="grid grid-cols-2 gap-x-14 gap-y-8 sm:grid-cols-3">
             {columns.map((column) => (

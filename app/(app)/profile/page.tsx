@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Github, LogOut } from 'lucide-react';
+import { ArrowRight, Github, LogOut } from 'lucide-react';
 import { StatsCards } from '@/components/dashboard/StatsCards';
 import { ConceptLine } from '@/components/profile/ConceptLine';
 import { DeleteAccountSection } from '@/components/profile/DeleteAccountSection';
@@ -140,6 +140,11 @@ export default async function ProfilePage() {
               { value: mastered, label: 'mastered' },
             ]}
           />
+          {/* On phones this is the way there, because it isn't in the bar at the bottom */}
+          <Link href="/achievements" className="group mt-5 flex items-center justify-between border-t-2 border-border pt-5 font-display font-semibold lg:hidden">
+            Your badges
+            <ArrowRight aria-hidden className="h-5 w-5 transition-transform duration-300 ease-out group-hover:translate-x-1" />
+          </Link>
         </section>
 
         <section aria-labelledby="concepts-title" className="panel p-6">
@@ -148,8 +153,8 @@ export default async function ProfilePage() {
           </h2>
           <p className="mt-1.5 leading-relaxed text-muted-foreground">
             {concepts.length > 0
-              ? 'Each right quiz answer moves a concept one stop along.'
-              : 'Concepts you meet in lessons show up here, and each right quiz answer moves one along.'}
+              ? 'Right answers move these along. The last stop takes knowing it on another day, too.'
+              : 'Concepts you meet in lessons show up here, and right answers move them along.'}
           </p>
           {concepts.length > 0 && (
             <ul className="-mx-3 mt-3 max-h-[32rem] space-y-1 overflow-y-auto">

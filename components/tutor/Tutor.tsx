@@ -10,6 +10,7 @@ import { useTutorLayout } from './use-tutor-layout';
 
 interface TutorProps {
   repositoryId: string;
+  lessonId: string;
   /** The repo's full name, such as octocat/Spoon-Knife */
   repo: string;
   /** Questions to offer before anything has been asked */
@@ -22,14 +23,14 @@ interface TutorProps {
 }
 
 /** A page with a tutor to ask. Any AskTutorButton inside it opens the panel. */
-export function Tutor({ repositoryId, repo, starters, line, header, children }: TutorProps) {
+export function Tutor({ repositoryId, lessonId, repo, starters, line, header, children }: TutorProps) {
   const [open, setOpen] = useState(false);
-  const chat = useTutorChat(repositoryId, open);
+  const chat = useTutorChat(repositoryId, lessonId, open);
   const layout = useTutorLayout();
   const panelId = useId();
   const openerRef = useRef<HTMLElement>(null);
 
-  const { unread, setUnread } = chat;
+  const { unread, setUnread, ask: send, setDraft } = chat;
   const toggle = useCallback(
     (button: HTMLElement) => {
       openerRef.current = button;
@@ -38,7 +39,18 @@ export function Tutor({ repositoryId, repo, starters, line, header, children }: 
     },
     [setUnread],
   );
-  const controls = useMemo(() => ({ open, unread, panelId, toggle }), [open, unread, panelId, toggle]);
+  const ask = (question: string) => {
+    setOpen(true);
+    setUnread(false);
+    // While it's still answering something else, the question waits in the box
+    if (!send(question)) setDraft(question);
+  };
+  const controls = useMemo(
+    () => ({ open, unread, panelId, toggle, ask }),
+    // `ask` is new on every render and only used in response to a click, so the latest one isn't needed here
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [open, unread, panelId, toggle, chat.isBusy, chat.isLimited],
+  );
   const isDocked = open && layout === 'docked';
 
   return (

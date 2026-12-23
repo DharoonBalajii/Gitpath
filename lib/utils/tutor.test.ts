@@ -13,6 +13,12 @@ describe('starterQuestions', () => {
     ]);
   });
 
+  it('asks about the function in a lesson about one', () => {
+    const [first, ...rest] = starterQuestions({ title: 'Count words', files: ['a.ts'], concepts: [], functionName: 'countWords' });
+    expect(first).toBe('Can you walk me through countWords with an example?');
+    expect(rest).toHaveLength(2);
+  });
+
   it('always offers three, even for a lesson with no files or concepts', () => {
     expect(starterQuestions({ title: 'Setup', files: [], concepts: [] })).toEqual([
       'Can you explain “Setup” more simply?',

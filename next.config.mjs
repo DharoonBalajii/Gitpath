@@ -18,8 +18,20 @@ const securityHeaders = [
     : []),
 ];
 
+/** Reads code into syntax trees, one file per language (lib/logic/code/parser.ts) */
+const codeReader = [
+  './node_modules/web-tree-sitter/tree-sitter.wasm',
+  ...['javascript', 'typescript', 'tsx', 'python', 'java', 'go'].map(
+    (language) => `./node_modules/tree-sitter-wasms/out/tree-sitter-${language}.wasm`,
+  ),
+];
+/** Runs the examples in lessons (lib/logic/run/sandbox.ts) */
+const codeRunner = ['./node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm'];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // One folder with everything the server needs, for the Docker image
+  output: process.env.BUILD_STANDALONE === '1' ? 'standalone' : undefined,
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
@@ -34,15 +46,25 @@ const nextConfig = {
       { protocol: 'https', hostname: 'github.com' },
     ],
   },
-  // Exclude worker files from Next.js bundling
+  // Loaded from node_modules as they are, because they bring files of their own along or only run in Node.js
   serverExternalPackages: [
     'bullmq',
     'ioredis',
-    'simple-git',
+    'tar',
     'ts-morph',
     'web-tree-sitter',
+    'tree-sitter-wasms',
+    'quickjs-emscripten-core',
+    '@jitl/quickjs-wasmfile-release-sync',
     'glob',
   ],
+  // These are opened by path while the app runs, so a build that copies only what is imported misses them
+  outputFileTracingIncludes: {
+    '/api/repositories': codeReader,
+    '/api/snippets': codeReader,
+    '/api/lessons/**': codeRunner,
+    '/learn/**': codeRunner,
+  },
 };
 
 export default sentryEnabled

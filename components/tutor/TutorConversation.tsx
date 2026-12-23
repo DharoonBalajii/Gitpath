@@ -140,7 +140,7 @@ function Empty({
         <LineEnd ref={endRef} className="top-0" />
         <h3 className="display-sm">Stuck on something?</h3>
         <p className="mt-2 leading-relaxed text-muted-foreground">
-          Ask anything about this repo{starters.length > 0 && ', or start with one of these'}.
+          Ask anything about this code{starters.length > 0 && ', or start with one of these'}.
         </p>
       </div>
       <ul className="mt-6 space-y-3.5">

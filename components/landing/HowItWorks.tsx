@@ -23,7 +23,7 @@ const steps: { title: string; body: string; line: LineColor; Scene: () => React.
   },
   {
     title: 'Gitpath reads the code',
-    body: 'It maps every import and export, spots the frameworks, and works out which files depend on which. The AI only starts writing after that.',
+    body: 'It works out which files depend on which, and picks the functions where the real thinking happens. The AI only starts writing after that.',
     line: 'sky',
     Scene: ReadScene,
   },

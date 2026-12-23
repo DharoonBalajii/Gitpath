@@ -22,13 +22,22 @@ import { Principles } from '@/components/landing/Principles';
 import { Compare } from '@/components/landing/Compare';
 import { Faq } from '@/components/landing/Faq';
 import { FinalCta } from '@/components/landing/FinalCta';
+import { scoreOf } from '@/lib/learning/mastery';
+import { problemsFor } from '@/lib/learning/recommend';
+import { exampleOf } from '@/lib/logic/patterns/bank';
 
 const sections = [
   { href: '#how', label: 'How it works' },
   { href: '#features', label: 'Inside a lesson' },
   { href: '#compare', label: 'Compare' },
   { href: '#faq', label: 'FAQ' },
+  { href: '/logic', label: 'Library' },
 ];
+
+/** The idea that the lesson tour shows running */
+const SAMPLE = 'counting';
+const sample = exampleOf(SAMPLE);
+const sampleIdea = { id: SAMPLE, score: scoreOf(null), usedIn: null, missed: false } as const;
 
 export default async function LandingPage() {
   // Try to get current session — if logged in, skip the landing page entirely
@@ -54,7 +63,11 @@ export default async function LandingPage() {
         <Hero />
         <LanguageBand />
         <HowItWorks />
-        <LessonTour />
+        <LessonTour
+          run={sample.run}
+          question={sample.questions.find((q) => q.kind === 'WHAT_IF')!}
+          problems={problemsFor(sampleIdea, new Map()).slice(0, 2)}
+        />
         <Principles />
         <Compare />
         <Faq />

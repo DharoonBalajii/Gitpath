@@ -1,38 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Copy, FileCode2 } from 'lucide-react';
 import { springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
 import { lineRuns } from '@/lib/utils/code';
-
-const KEYWORDS =
-  'const|let|var|function|return|if|else|for|while|do|switch|case|break|continue|await|async|import|from|export|default|new|class|extends|implements|interface|type|enum|public|private|protected|readonly|static|true|false|null|undefined|void|of|in|typeof|instanceof|try|catch|finally|throw|yield|as|this|super';
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-// Lightweight, dependency-free highlighter for JS/TS. Highlights one line at a
-// time (safe: we escape first, then only inject our own <span> tags).
-function highlightLine(line: string): string {
-  const escaped = escapeHtml(line);
-  const pattern = new RegExp(
-    `(\\/\\/[^\\n]*)` + // line comment
-      `|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)` + // strings
-      `|\\b(${KEYWORDS})\\b` + // keywords
-      `|\\b(\\d+(?:\\.\\d+)?)\\b`, // numbers
-    'g',
-  );
-  return escaped.replace(pattern, (m, comment, str, kw, num) => {
-    if (comment) return `<span class="tok-c">${comment}</span>`;
-    if (str) return `<span class="tok-s">${str}</span>`;
-    if (kw) return `<span class="tok-k">${kw}</span>`;
-    if (num) return `<span class="tok-n">${num}</span>`;
-    return m;
-  });
-}
+import { highlightLines } from '@/lib/utils/highlight';
 
 /** Height of one line of code. The highlight is positioned from it. */
 const LINE_HEIGHT = 24;
@@ -41,15 +15,36 @@ interface CodeBlockProps {
   code: string;
   language?: string;
   filename?: string;
-  /** Line numbers to highlight, counted from 1. The highlight slides when these change. */
+  /** Line numbers to highlight. The highlight slides when these change. */
   highlight?: number[];
+  /** The number of the first line, for code from the middle of a file */
+  firstLine?: number;
+  /** Longer code scrolls, and what's highlighted is kept in view */
+  maxLines?: number;
   className?: string;
 }
 
-export function CodeBlock({ code, language = 'ts', filename, highlight = [], className }: CodeBlockProps) {
+export function CodeBlock({ code, language = 'ts', filename, highlight = [], firstLine = 1, maxLines, className }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
-  const lines = code.replace(/\n$/, '').split('\n');
-  const runs = lineRuns(highlight.filter((n) => n >= 1 && n <= lines.length));
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const lines = useMemo(() => highlightLines(code.replace(/\n$/, ''), language), [code, language]);
+  const runs = lineRuns(highlight.map((n) => n - firstLine + 1).filter((n) => n >= 1 && n <= lines.length));
+  const isLong = maxLines !== undefined && lines.length > maxLines;
+
+  const [firstRun] = runs;
+  const from = firstRun?.from;
+  const to = firstRun?.to;
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!isLong || !scroller || from === undefined || to === undefined) return;
+    const top = (from - 1) * LINE_HEIGHT;
+    const bottom = to * LINE_HEIGHT;
+    const room = LINE_HEIGHT * 2;
+    if (top - room < scroller.scrollTop || bottom + room > scroller.scrollTop + scroller.clientHeight) {
+      // Only this box, not the page around it
+      scroller.scrollTo({ top: Math.max(0, (top + bottom - scroller.clientHeight) / 2), behavior: 'smooth' });
+    }
+  }, [isLong, from, to]);
 
   const copy = async () => {
     try {
@@ -86,7 +81,15 @@ export function CodeBlock({ code, language = 'ts', filename, highlight = [], cla
         </button>
       </div>
 
-      <div className="overflow-x-auto py-3.5 font-mono text-[0.8125rem]" tabIndex={0} role="group" aria-label={`Code from ${filename || language}`}>
+      <div
+        ref={scrollerRef}
+        className="overflow-auto py-3.5 font-mono text-[0.8125rem]"
+        // Half a line more, so it shows that there is more
+        style={isLong ? { maxHeight: (maxLines + 0.5) * LINE_HEIGHT + 14 } : undefined}
+        tabIndex={0}
+        role="group"
+        aria-label={`Code from ${filename || language}`}
+      >
         <div className="relative w-max min-w-full">
           <AnimatePresence initial={false}>
             {runs.map((run, i) => (
@@ -103,10 +106,11 @@ export function CodeBlock({ code, language = 'ts', filename, highlight = [], cla
           </AnimatePresence>
           {lines.map((line, i) => (
             <div key={i} className="relative flex" style={{ height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}>
-              <span className="w-12 shrink-0 select-none pr-4 text-right text-code-muted">{i + 1}</span>
+              <span className="w-12 shrink-0 select-none pr-4 text-right text-code-muted">{firstLine + i}</span>
               <code
                 className="flex-1 whitespace-pre pr-6"
-                dangerouslySetInnerHTML={{ __html: highlightLine(line) || '&nbsp;' }}
+                // highlightLines() has escaped everything that isn't its own
+                dangerouslySetInnerHTML={{ __html: line || '&nbsp;' }}
               />
             </div>
           ))}

@@ -169,9 +169,10 @@ export default function TermsPage() {
           'Repositories belonging to your employer: You must have authorisation from your employer before importing',
         ]} />
         <p>
-          <strong className="text-foreground">6.2 Data handling.</strong> Cloned repository files are used
+          <strong className="text-foreground">6.2 Data handling.</strong> Downloaded repository files are used
           solely for analysis and AI course generation, then permanently deleted from our servers (whether
-          generation succeeds or fails). The generated course content — lessons, quizzes, and code snippets —
+          generation succeeds or fails). Files that a lesson is about are kept until that lesson has been
+          written. The generated course content — lessons, quizzes, and code snippets —
           is stored in our database and is accessible to any user who imports the same repository URL.
           Courses are not exclusive to the user who first imported them. See our{' '}
           <Link href="/privacy">Privacy Policy</Link> for

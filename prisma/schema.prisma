@@ -44,6 +44,9 @@ model User {
   conceptMastery ConceptMastery[]
   tutorMessages TutorMessage[]
   repositories  Repository[]
+  reviews        ReviewItem[]
+  problems       ProblemProgress[]
+  aiUsage        AIUsage[]
 
   @@index([githubUsername])
   @@map("users")
@@ -104,6 +107,9 @@ model Repository {
   language        String?           // primary language
   topics          String[]          // github topics
 
+  // Where the code came from. Pasted code has one repository per person, which stays private.
+  source RepositorySource @default(GITHUB)
+
   // Owner — the user who imported this repo; only they can see it
   userId          String?
   user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -132,6 +138,7 @@ model Repository {
   updatedAt       DateTime          @updatedAt
 
   graph           RepositoryGraph?
+  sourceFiles SourceFile[]
   courses         Course[]
   aiJobs          AIJob[]
 
@@ -165,6 +172,20 @@ model RepositoryGraph {
   repository     Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@map("repository_graphs")
+}
+
+// The files that lessons are about. The download is deleted after the import,
+// and a lesson may only be written weeks later, when someone opens it.
+model SourceFile {
+  id           String @id @default(cuid())
+  repositoryId String
+  path         String
+  content      String @db.Text
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, path])
+  @@map("source_files")
 }
 
 // ─── Course & Lesson ──────────────────────────────────────────────────────────
@@ -237,6 +258,16 @@ model Lesson {
   difficulty         Difficulty
   estimatedMinutes   Int
 
+  kind            LessonKind       @default(ARCHITECTURE)
+  // Lessons start as an outline (PENDING) and are written when someone first opens them.
+  // PARTIAL means it was written without AI, from what the code itself shows.
+  status          GenerationStatus @default(COMPLETED)
+  writingSince    DateTime? // set while it's being written, so only one request does it
+  generationError String?
+  patterns        String[] // ideas from lib/logic/patterns that it's about, main one first
+  logic           Json? // LogicContent (lib/lessons/types.ts), for LOGIC lessons
+  flow            Json? // FlowStep[] (lib/lessons/types.ts), for ARCHITECTURE lessons
+
   // Rich lesson content (AI-generated once, cached forever)
   explanation        String   @db.Text
   codeSnippets       Json     // CodeSnippet[]
@@ -293,6 +324,7 @@ model ConceptMastery {
   userId       String
   conceptSlug  String
   level        Int      @default(0)  // 0=unknown, 1=introduced, 2=practiced, 3=mastered
+  score       Float     @default(0) // how likely it is that they know it, 0-1 (lib/logic/mastery.ts)
   lastSeenAt   DateTime?
 
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -356,9 +388,13 @@ model Quiz {
   codeContext  String?      @db.Text
   difficulty   Difficulty
   xpReward     Int          @default(5)
+  order         Int        @default(0)
+  pattern       String? // the idea it's about, from lib/logic/patterns
+  details       Json? // QuizDetails (lib/lessons/types.ts): feedback for each option, where to see the answer
 
   lesson       Lesson       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   attempts     QuizAttempt[]
+  reviews  ReviewItem[]
 
   @@index([lessonId])
   @@map("quizzes")
@@ -379,6 +415,44 @@ model QuizAttempt {
   @@index([userId])
   @@index([quizId])
   @@map("quiz_attempts")
+}
+
+// A question someone has answered, and when they should see it again.
+// The key is "q:<quiz id>", or "p:<pattern>:<kind>" for a question from the pattern library.
+model ReviewItem {
+  id             String    @id @default(cuid())
+  userId         String
+  key            String
+  quizId         String?
+  pattern        String?
+  box            Int       @default(0) // how many times in a row it was right; decides the wait
+  dueAt          DateTime? // when to ask again. Null for things that don't come back.
+  rights         Int       @default(0)
+  wrongs         Int       @default(0)
+  rewardedAt     DateTime? // XP is given once per question, however often it comes back
+  lastAnsweredAt DateTime  @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz? @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId, dueAt])
+  @@index([quizId])
+  @@map("review_items")
+}
+
+// How someone got on with a LeetCode problem. They say so themselves.
+model ProblemProgress {
+  id        String        @id @default(cuid())
+  userId    String
+  number    Int // the problem's number on LeetCode
+  status    ProblemStatus
+  updatedAt DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, number])
+  @@map("problem_progress")
 }
 
 // ─── AI Tutor ─────────────────────────────────────────────────────────────────
@@ -480,7 +554,67 @@ model AIJob {
   @@map("ai_jobs")
 }
 
+// ─── AI cost control ──────────────────────────────────────────────────────────
+// Money is in millionths of a dollar, because one call costs a fraction of a cent.
+
+// One row per call to an AI model
+model AIUsage {
+  id               String   @id @default(cuid())
+  userId           String? // who it was for
+  task             String // "outline", "logic-lesson", "tutor", …
+  model            String
+  inputTokens      Int // charged in full
+  cacheWriteTokens Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  outputTokens     Int
+  costMicros       Int
+  outcome          String // "ok", or what went wrong
+  createdAt        DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@map("ai_usage")
+}
+
+// What has been spent in a day or a month, by everyone ("2026-01-31", "2026-01")
+// or by one person ("2026-01-31/<user id>"). Checked and raised in one step before each call.
+model AISpend {
+  key       String   @id
+  micros    Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("ai_spend")
+}
+
+// Answers that can be used again. The key is a hash of everything that was sent.
+model AICache {
+  key       String   @id
+  task      String
+  value     Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("ai_cache")
+}
+
 // ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum RepositorySource {
+  GITHUB
+  SNIPPET
+}
+
+enum LessonKind {
+  ARCHITECTURE // how the parts of the project fit together
+  LOGIC // how one function works
+}
+
+enum ProblemStatus {
+  SOLVED
+  STUCK
+}
 
 enum CloneStatus {
   PENDING
@@ -524,6 +658,15 @@ enum QuizType {
   DEBUGGING
   ARCHITECTURE
   FREE_RESPONSE
+  // Answered by running the code (lib/logic/questions.ts)
+  PREDICT_OUTPUT
+  TRACE_VALUE
+  WHAT_IF
+  LOOP_COUNT
+  NEXT_LINE
+  SPOT_PATTERN
+  // Written by AI, about the reason behind the code
+  WHY
 }
 
 enum AIJobType {

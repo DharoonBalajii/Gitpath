@@ -5,6 +5,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { auth, signOut } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { currentStreak } from '@/lib/utils/streak';
 import { xpProgressInLevel } from '@/lib/utils/xp';
 
 export async function TopBar() {
@@ -13,11 +14,11 @@ export async function TopBar() {
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { xp: true, level: true, streak: true },
+    select: { xp: true, level: true, streak: true, lastActiveAt: true },
   });
 
   const level = user?.level ?? 1;
-  const streak = user?.streak ?? 0;
+  const streak = user ? currentStreak(user) : 0;
   const { current, needed, pct } = xpProgressInLevel(user?.xp ?? 0, level);
 
   return (

@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
-import { isActivePath, navItems } from './nav-items';
+import { isActive, navItems } from './nav-items';
 
 /** Main navigation on phones and tablets, fixed to the bottom of the screen. */
 export function TabBar() {
@@ -17,8 +17,8 @@ export function TabBar() {
       className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       <ul className="isolate mx-auto flex max-w-xl px-1">
-        {navItems.map((item) => {
-          const active = isActivePath(pathname, item.href);
+        {navItems.filter((item) => !item.wideOnly).map((item) => {
+          const active = isActive(pathname, item);
           return (
             <li key={item.href} className="min-w-0 flex-1">
               <Link

@@ -8,3 +8,9 @@ export function lineRuns(lines: readonly number[]): { from: number; to: number }
   }
   return runs;
 }
+
+/** A snippet's filename can end with the line that it starts on: "lib/cart.ts:40" */
+export function splitFilename(filename: string): { path: string; line: number } {
+  const [, path, line] = /^(.*):(\d+)$/.exec(filename) ?? [];
+  return path && line ? { path, line: Number(line) } : { path: filename, line: 1 };
+}

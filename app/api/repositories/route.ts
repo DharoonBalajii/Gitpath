@@ -6,6 +6,8 @@ import { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { isPublicRepository } from '@/lib/github';
+import { canRestart, claimRestart } from '@/lib/pipeline/restart';
+import { startImport } from '@/lib/pipeline/start';
 import { readableBy } from '@/lib/queries/repository-access';
 import { importRepositorySchema } from '@/lib/validators/repository';
 import { rateLimit } from '@/lib/utils/rate-limit';
@@ -24,7 +26,7 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, Number(searchParams.get('page') ?? 1));
   const pageSize = Math.min(20, Number(searchParams.get('pageSize') ?? 10));
   const skip = (page - 1) * pageSize;
-  const where = readableBy(session.user.id);
+  const where: Prisma.RepositoryWhereInput = { source: 'GITHUB', AND: readableBy(session.user.id) };
 
   const [repositories, total] = await Promise.all([
     db.repository.findMany({
@@ -61,15 +63,6 @@ export async function POST(req: NextRequest) {
   }
   const userId = session.user.id;
 
-  // Rate limit: 5 imports per 10 minutes per user
-  const rl = rateLimit(`import:${userId}`, 5, 10 * 60 * 1000);
-  if (!rl.success) {
-    return NextResponse.json<APIResponse>(
-      { success: false, error: 'Rate limit exceeded. Try again later.', code: 'RATE_LIMITED' },
-      { status: 429, headers: { 'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
-    );
-  }
-
   let body: unknown;
   try {
     body = await req.json();
@@ -85,7 +78,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { url } = parsed.data;
+  let { fullName } = parsed.data;
+
+  // Rate limit: 5 imports per 10 minutes per user
+  const rl = rateLimit(`import:${userId}`, 5, 10 * 60 * 1000);
+  if (!rl.success) {
+    return NextResponse.json<APIResponse>(
+      { success: false, error: 'That’s a lot of imports at once. Try again in ten minutes.', code: 'RATE_LIMITED' },
+      { status: 429, headers: { 'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
+    );
+  }
 
   // Cloudflare Turnstile bot check (skipped automatically when not configured)
   const turnstileToken = (body as { turnstileToken?: string }).turnstileToken;
@@ -95,17 +97,6 @@ export async function POST(req: NextRequest) {
       { status: 403 },
     );
   }
-
-  // Parse owner/name from URL
-  const match = url.match(/github\.com\/([^/]+)\/([^/?#]+)/);
-  if (!match) {
-    return NextResponse.json<APIResponse>({ success: false, error: 'Invalid GitHub URL' }, { status: 422 });
-  }
-  const [, owner, repoName] = match;
-  if (!owner || !repoName) {
-    return NextResponse.json<APIResponse>({ success: false, error: 'Could not parse owner/repo from URL' }, { status: 422 });
-  }
-  const fullName = `${owner}/${repoName.replace(/\.git$/, '')}`;
 
   const findImported = () => db.repository.findUnique({ where: { fullName, AND: readableBy(userId) } });
   // Says the same about a private repo as about one that doesn't exist
@@ -118,8 +109,9 @@ export async function POST(req: NextRequest) {
   try {
     // fullName is globally unique — courses from public repos are shared across users.
     // If this repo already exists (imported by anyone), return it immediately.
+    // Unless it failed: then this is somebody trying again.
     const existing = await findImported();
-    if (existing) {
+    if (existing && !(await canRestart(existing))) {
       return NextResponse.json<APIResponse>({ success: true, data: existing });
     }
 
@@ -137,8 +129,14 @@ export async function POST(req: NextRequest) {
     }
     if (!isPublic) return notFound();
 
+    if (existing) {
+      if (await claimRestart(existing)) await startImport(existing.id);
+      return NextResponse.json<APIResponse>({ success: true, data: existing });
+    }
+
     // Fetch basic metadata from GitHub API (public, no auth required)
     let repoMeta: {
+      full_name?: string;
       description: string | null;
       language: string | null;
       default_branch: string;
@@ -169,11 +167,23 @@ export async function POST(req: NextRequest) {
       // Non-fatal — continue without GitHub metadata
     }
 
+    // GitHub ignores capitals, and still finds projects that have a new name. Under its real name it
+    // may be here already, and then it doesn't have to be read, and paid for, a second time.
+    if (repoMeta.full_name && repoMeta.full_name !== fullName) {
+      fullName = repoMeta.full_name;
+      const known = await findImported();
+      if (known) {
+        if ((await canRestart(known)) && (await claimRestart(known))) await startImport(known.id);
+        return NextResponse.json<APIResponse>({ success: true, data: known });
+      }
+    }
+
+    const [owner = '', name = ''] = fullName.split('/');
     const repository = await db.repository.create({
       data: {
         userId,
-        owner: owner!,
-        name: repoName.replace(/\.git$/, ''),
+        owner,
+        name,
         fullName,
         description: repoMeta.description,
         githubUrl: `https://github.com/${fullName}`,
@@ -187,22 +197,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Trigger pipeline: clone → analyze → generate.
-    // Uses inline (in-process) mode locally; BullMQ queue in production.
-    const pipelineMode = process.env.PIPELINE_MODE ?? (process.env.REDIS_URL ? 'queue' : 'inline');
-    const cloneUrl = `https://github.com/${fullName}.git`;
-
-    if (pipelineMode === 'inline') {
-      const { runPipelineInline } = await import('@/lib/pipeline/inline');
-      void runPipelineInline({ repositoryId: repository.id, githubUrl: cloneUrl });
-    } else {
-      const { enqueueRepositoryImport } = await import('@/lib/queue/queues');
-      await enqueueRepositoryImport({
-        repositoryId: repository.id,
-        githubUrl: cloneUrl,
-        userId,
-      });
-    }
+    await startImport(repository.id);
 
     return NextResponse.json<APIResponse>({ success: true, data: repository }, { status: 201 });
   } catch (err) {

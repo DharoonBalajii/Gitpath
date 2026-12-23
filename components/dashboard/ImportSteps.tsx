@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import { motionTokens, springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
 
-const STEPS = ['Fetching files', 'Analyzing code', 'Writing lessons'];
+const STEPS = ['Fetching files', 'Reading code', 'Planning lessons'];
 
 /** A course being built, as a line with three stops. `step` 3 means it's finished. */
 export function ImportSteps({ step, className }: { step: number; className?: string }) {

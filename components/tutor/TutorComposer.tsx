@@ -67,7 +67,7 @@ export function TutorComposer({ chat, boxRef, onSent }: TutorComposerProps) {
             id={id}
             rows={1}
             value={draft}
-            placeholder="Ask about this repo"
+            placeholder="Ask about this code"
             enterKeyHint="send"
             aria-describedby={isLimited ? `${id}-limit ${id}-note` : `${id}-note`}
             aria-invalid={isTooLong || undefined}

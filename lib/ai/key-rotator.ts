@@ -227,6 +227,7 @@ export async function callAI(
     maxTokens?: number;
     temperature?: number;
     jsonMode?: boolean; // pass false if the model doesn't support json_object format
+    onUsage?: (usage: OpenAI.CompletionUsage) => void; // told what the call used
   } = {},
 ): Promise<string> {
   const state = getState();
@@ -278,6 +279,7 @@ export async function callAI(
       // Log token usage so you can track consumption per key
       const usage = completion.usage;
       if (usage) {
+        options.onUsage?.(usage);
         console.log(
           `[AI] ${provider.label} usage — prompt: ${usage.prompt_tokens}, ` +
           `completion: ${usage.completion_tokens}, total: ${usage.total_tokens}`

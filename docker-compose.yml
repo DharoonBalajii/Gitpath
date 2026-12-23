@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   # ─── PostgreSQL ──────────────────────────────────────────────────────────────
   postgres:
@@ -9,8 +7,9 @@ services:
       POSTGRES_DB: github2course
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+    # Only for programs on this computer. The password is no secret.
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +23,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
@@ -40,6 +39,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runner
+    # The one that was built elsewhere, if there is one (see .github/workflows/ci.yml)
+    image: ${APP_IMAGE:-gitpath-app}
     restart: unless-stopped
     ports:
       - '3000:3000'
@@ -47,39 +48,40 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/github2course
       DIRECT_URL: postgresql://postgres:postgres@postgres:5432/github2course
       REDIS_URL: redis://redis:6379
+      PIPELINE_MODE: queue
       NODE_ENV: production
-    env_file:
-      - .env.local
+    env_file: &settings
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - clone_data:/tmp/github2course/repos
 
   # ─── Worker Process ──────────────────────────────────────────────────────────
+  # Imports projects. Workers share nothing but the database and the queue, so you can run
+  # as many as you like: docker compose up -d --scale worker=3
   worker:
     build:
       context: .
       dockerfile: Dockerfile.worker
+    image: ${WORKER_IMAGE:-gitpath-worker}
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/github2course
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/github2course
       REDIS_URL: redis://redis:6379
-      CLONE_BASE_DIR: /tmp/github2course/repos
       NODE_ENV: production
-    env_file:
-      - .env.local
+    env_file: *settings
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - clone_data:/tmp/github2course/repos
 
 volumes:
   postgres_data:
   redis_data:
-  clone_data:

@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import Link from 'next/link';
 import { ContinueCard } from '@/components/dashboard/ContinueCard';
 import { ImportRepositoryForm } from '@/components/dashboard/ImportRepositoryForm';
 import { RepoPicker } from '@/components/dashboard/RepoPicker';
@@ -10,6 +11,7 @@ import { SkeletonCard } from '@/components/shared/SkeletonCard';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { getMyRepositories } from '@/lib/queries/my-repositories';
+import { currentStreak } from '@/lib/utils/streak';
 
 export const metadata = { title: 'Dashboard' };
 
@@ -43,6 +45,12 @@ export default async function DashboardPage() {
           </h2>
           <p className="mb-5 mt-2 text-muted-foreground">Paste the link to any public GitHub repository.</p>
           <ImportRepositoryForm />
+          <p className="mt-4 text-muted-foreground">
+            Only puzzled by one function?{' '}
+            <Link href="/paste" className="font-semibold text-foreground underline decoration-primary decoration-2 underline-offset-4 hover:decoration-4">
+              Paste the code
+            </Link>
+          </p>
           <div className="mt-7 border-t-2 border-border pt-6">
             <RepoPicker />
           </div>
@@ -100,11 +108,14 @@ async function StatsSection({ userId }: { userId: string }) {
   const [user, completedLessons, startedCourses] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
-      select: { xp: true, level: true, streak: true, vibeScore: true },
+      select: { xp: true, level: true, streak: true, lastActiveAt: true, vibeScore: true },
     }),
     db.userProgress.count({ where: { userId, completedAt: { not: null } } }),
     db.course.count({
-      where: { modules: { some: { lessons: { some: { progress: { some: { userId, status: 'COMPLETED' } } } } } } },
+      where: {
+        repository: { source: 'GITHUB' },
+        modules: { some: { lessons: { some: { progress: { some: { userId, status: 'COMPLETED' } } } } } },
+      },
     }),
   ]);
 
@@ -116,7 +127,7 @@ async function StatsSection({ userId }: { userId: string }) {
         totals={[
           { value: completedLessons, label: completedLessons === 1 ? 'lesson' : 'lessons' },
           { value: startedCourses, label: startedCourses === 1 ? 'course' : 'courses' },
-          { value: user?.streak ?? 0, label: 'day streak' },
+          { value: user ? currentStreak(user) : 0, label: 'day streak' },
         ]}
       />
       <VibeBar rawVibe={user?.vibeScore ?? 0} />

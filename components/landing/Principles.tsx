@@ -11,20 +11,20 @@ const principles = [
   {
     icon: Save,
     line: 'green',
-    title: 'Built once, then saved',
-    body: 'A course is generated a single time. After that it opens instantly, as often as you like.',
+    title: 'Written once, then saved',
+    body: 'A lesson is written the first time someone opens it. After that it opens instantly, as often as you like.',
   },
   {
     icon: MessageSquare,
     line: 'orchid',
     title: 'A tutor that stays on topic',
-    body: 'It only answers questions about the repo you’re studying, using that repo’s own files.',
+    body: 'It answers questions about the code you’re studying, using that code itself.',
   },
   {
     icon: Lock,
     line: 'tomato',
     title: 'Private by default',
-    body: 'Which repos you’ve imported, and how far you’ve got in each one, is only visible to you.',
+    body: 'Which repos you’ve imported, what you’ve pasted and how far you’ve got is only visible to you.',
   },
 ] as const;
 

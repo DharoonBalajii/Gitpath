@@ -3,18 +3,28 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowRight, Bug, Building2, Check, Code2, Eye, ListChecks, MessageSquare, RotateCcw, X, Zap,
+  ArrowRight, ArrowUpRight, Bug, Building2, Check, Code2, CornerDownRight, Eye, Lightbulb, ListChecks, MessageSquare,
+  Play, Repeat, RotateCcw, ScanSearch, Shuffle, Terminal, X, Zap,
 } from 'lucide-react';
+import { usePlayer } from '@/components/logic/player-context';
 import { Button } from '@/components/ui/button';
+import { LEVEL_NAMES } from '@/lib/learning/levels';
+import type { Question, Verdict } from '@/lib/learning/types';
 import { motionTokens, springs } from '@/lib/motion-tokens';
-import type { GeneratedQuiz } from '@/lib/types/index';
 import { cn } from '@/lib/utils/cn';
-import { isCorrectOption } from '@/lib/utils/quiz';
 import { CodeBlock } from './CodeBlock';
 import { InlineCode } from './InlineCode';
+import { markQuestion, MarkingError, type KnownAnswers } from './quiz-marking';
 import { QuizOption, type OptionState } from './QuizOption';
 
-const TYPES: Record<string, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
+const TYPES: Record<Question['type'], { label: string; icon: React.ComponentType<{ className?: string }> }> = {
+  PREDICT_OUTPUT: { label: 'Predict the result', icon: Terminal },
+  TRACE_VALUE: { label: 'Follow a value', icon: ScanSearch },
+  WHAT_IF: { label: 'What if', icon: Shuffle },
+  LOOP_COUNT: { label: 'Count the rounds', icon: Repeat },
+  NEXT_LINE: { label: 'What runs next', icon: CornerDownRight },
+  SPOT_PATTERN: { label: 'Spot the idea', icon: Lightbulb },
+  WHY: { label: 'Why it works', icon: MessageSquare },
   MULTIPLE_CHOICE: { label: 'Multiple choice', icon: ListChecks },
   ARCHITECTURE: { label: 'Architecture', icon: Building2 },
   CODE_COMPLETION: { label: 'Code completion', icon: Code2 },
@@ -23,94 +33,97 @@ const TYPES: Record<string, { label: string; icon: React.ComponentType<{ classNa
 };
 
 /** How one question went. Open questions have no right answer to check against. */
-type Result = 'right' | 'wrong' | 'open';
+type Result = Verdict['outcome'];
 const RESULT_LINE: Record<Result, string> = { right: 'green', wrong: 'tomato', open: 'sky' };
 
 export interface QuizScore {
   correct: number;
   total: number;
-  /** Only counts answers that were saved */
   xp: number;
 }
 
 interface QuizBlockProps {
-  quizzes: GeneratedQuiz[];
-  /** Database ids in the same order. Without them nothing is saved, as in the demo. */
-  quizIds?: string[];
+  questions: Question[];
+  /** The right answers, for a quiz that isn't on the server, as in the demo */
+  answers?: KnownAnswers;
+  /** For visitors: nothing is saved, so there's no XP to show either */
+  isGuest?: boolean;
+  /** It takes the place of a quiz that was just finished, so the first question takes focus */
+  isNextRound?: boolean;
+  /** What to offer at the end. The same questions again, if this is left out. */
+  again?: { label: string; onClick: () => void; busy?: boolean };
   onComplete?: (score: QuizScore) => void;
 }
 
 /** Height of the bar at the bottom before it opens into feedback */
 const FOOTER = 84;
 
-export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
+export function QuizBlock({ questions, answers, isGuest = false, isNextRound = false, again, onComplete }: QuizBlockProps) {
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [openAnswer, setOpenAnswer] = useState('');
-  const [revealed, setRevealed] = useState(false);
-  const [results, setResults] = useState<Result[]>([]);
-  const [unsaved, setUnsaved] = useState(false);
-  const [finishing, setFinishing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [verdicts, setVerdicts] = useState<Verdict[]>([]);
   const [score, setScore] = useState<QuizScore | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const scoreRef = useRef<HTMLHeadingElement>(null);
-  /** What each answer earned, once the server has it */
-  const saves = useRef<Promise<number>[]>([]);
   /** True after "Try again", when the first question has to take focus too */
-  const [restarted, setRestarted] = useState(false);
+  const [restarted, setRestarted] = useState(isNextRound);
   const feedbackId = useId();
 
-  const quiz = quizzes[index];
-  const options = quiz?.options ?? [];
+  const question = questions[index];
+  const options = question?.options ?? [];
   const isOpen = options.length === 0;
-  const last = results[results.length - 1];
+  /** What came back for this question. Undefined until it's been checked. */
+  const verdict = verdicts[index];
+  const revealed = verdict !== undefined;
+  const results = verdicts.map((v) => v.outcome);
 
-  const check = () => {
-    if (!quiz || revealed || (!isOpen && selected === null)) return;
-    const answer = isOpen ? openAnswer : (options[selected!] ?? '');
-    const correct = isOpen || isCorrectOption(answer, quiz.correctAnswer);
-    const xp = correct ? (quiz.xpReward ?? 10) : 0;
-
-    setRevealed(true);
-    setResults((r) => [...r, isOpen ? 'open' : correct ? 'right' : 'wrong']);
-    saves.current.push(
-      saveAnswer(quizIds?.[index], answer, correct).then((saved) => {
-        if (!saved) setUnsaved(true);
-        return saved ? xp : 0;
-      }),
-    );
+  const check = async () => {
+    if (!question || revealed || checking || (!isOpen && selected === null)) return;
+    setChecking(true);
+    setProblem(null);
+    try {
+      const marked = await markQuestion(question, isOpen ? openAnswer : options[selected!]!, answers);
+      setVerdicts((before) => [...before, marked]);
+    } catch (error) {
+      setProblem(error instanceof MarkingError ? error.message : 'Something went wrong here. Reload the page.');
+    }
+    setChecking(false);
   };
 
-  const next = async () => {
-    if (index + 1 < quizzes.length) {
+  const next = () => {
+    if (index + 1 < questions.length) {
       setIndex(index + 1);
       setSelected(null);
       setOpenAnswer('');
-      setRevealed(false);
-      // A long question can leave the top of the next one above the window
-      const panel = panelRef.current;
-      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView();
       return;
     }
-    setFinishing(true);
-    const xp = (await Promise.all(saves.current)).reduce((sum, earned) => sum + earned, 0);
-    const final = { correct: results.filter((r) => r !== 'wrong').length, total: quizzes.length, xp };
-    setFinishing(false);
+    const final = {
+      correct: results.filter((r) => r !== 'wrong').length,
+      total: questions.length,
+      xp: verdicts.reduce((sum, v) => sum + v.xp, 0),
+    };
     setScore(final);
     onComplete?.(final);
   };
 
+  /** What was here can be much taller than what comes next, whose top is above the window then. */
+  const showTop = () => {
+    const panel = panelRef.current;
+    if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView();
+  };
+
   const restart = () => {
-    saves.current = [];
     setIndex(0);
     setSelected(null);
     setOpenAnswer('');
-    setRevealed(false);
-    setResults([]);
-    setUnsaved(false);
+    setProblem(null);
+    setVerdicts([]);
     setScore(null);
     setRestarted(true);
   };
@@ -122,7 +135,9 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
 
   // "Finish quiz" is gone by now, so carry on from the score
   useEffect(() => {
-    if (score) scoreRef.current?.focus({ preventScroll: true });
+    if (!score) return;
+    scoreRef.current?.focus({ preventScroll: true });
+    showTop();
   }, [score]);
 
   /* Number keys pick an answer and Enter checks it, while the quiz is on screen */
@@ -140,7 +155,7 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
 
       const number = Number(event.key);
       if (Number.isInteger(number) && number >= 1 && number <= options.length) {
-        setSelected(number - 1);
+        if (!checking) setSelected(number - 1);
         return;
       }
       if (event.key !== 'Enter') return;
@@ -149,11 +164,11 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
       const isPicked = control?.getAttribute('aria-pressed') === 'true' && panel.contains(control);
       if (control && !isPicked) return;
       event.preventDefault();
-      check();
+      void check();
     },
     // `check` changes on every render, along with what it reads
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [revealed, options.length, selected, index, openAnswer],
+    [revealed, checking, options.length, selected, index, openAnswer],
   );
 
   useEffect(() => {
@@ -162,34 +177,37 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onKeyDown, score]);
 
-  if (!quiz) return null;
+  if (!question) return null;
 
   if (score) {
     return (
-      <div className="panel animate-rise p-6 sm:p-8">
-        <QuizLine results={results} total={quizzes.length} current={-1} />
+      <div ref={panelRef} className="panel animate-rise p-6 sm:p-8">
+        <QuizLine results={results} total={questions.length} current={-1} />
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 ref={scoreRef} tabIndex={-1} className="display-sm outline-none">
               {score.correct === score.total ? 'All correct' : `${score.correct} of ${score.total} right`}
             </h3>
             <p className="mt-1 text-muted-foreground">
-              {score.xp > 0 ? `You earned ${score.xp} XP.` : 'No XP this time.'}
-              {unsaved && ' Some answers didn’t save, so they aren’t counted.'}
+              {isGuest
+                ? 'Sign in to have the ones you missed come back when you’re about to forget them.'
+                : score.xp > 0
+                  ? `You earned ${score.xp} XP.`
+                  : 'No XP this time. A question pays out once.'}
             </p>
           </div>
-          <Button variant="outline" onClick={restart}>
-            <RotateCcw /> Try again
+          <Button variant="outline" onClick={again?.onClick ?? restart} disabled={again?.busy}>
+            <RotateCcw /> {again?.label ?? 'Try again'}
           </Button>
         </div>
       </div>
     );
   }
 
-  const answerIsListed = options.some((option) => isCorrectOption(option, quiz.correctAnswer));
+  const answerIsListed = verdict !== undefined && options.includes(verdict.answer);
   const stateOf = (i: number): OptionState => {
-    if (!revealed) return selected === i ? 'selected' : 'idle';
-    if (isCorrectOption(options[i]!, quiz.correctAnswer)) return 'correct';
+    if (!verdict) return selected === i ? 'selected' : 'idle';
+    if (options[i] === verdict.answer) return 'correct';
     return selected === i ? 'wrong' : 'dimmed';
   };
 
@@ -197,10 +215,12 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
     <div ref={panelRef} className="panel overflow-hidden">
       <div className="p-5 pb-7 sm:p-8">
         <div className="flex items-center gap-5">
-          <QuizLine results={results} total={quizzes.length} current={index} />
-          <p className="flex shrink-0 items-center gap-1 font-display font-semibold text-muted-foreground">
-            <Zap className="h-4 w-4" /> {quiz.xpReward ?? 10} XP
-          </p>
+          <QuizLine results={results} total={questions.length} current={index} />
+          {!isGuest && (
+            <p className="flex shrink-0 items-center gap-1 font-display font-semibold text-muted-foreground">
+              <Zap className="h-4 w-4" /> {question.xp} XP
+            </p>
+          )}
         </div>
 
         <AnimatePresence mode="wait" initial={false}>
@@ -212,23 +232,28 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
             exit={{ opacity: 0, x: -motionTokens.distance.lg }}
             transition={{ duration: motionTokens.duration.fast, ease: motionTokens.easing.out }}
           >
-            <Question quiz={quiz} number={index + 1} total={quizzes.length} takeFocus={index > 0 || restarted} />
+            <QuestionText
+              question={question}
+              number={index + 1}
+              total={questions.length}
+              onArrive={index > 0 || restarted ? showTop : undefined}
+            />
 
             {isOpen ? (
               <>
                 <textarea
                   aria-label="Your answer"
                   value={openAnswer}
-                  readOnly={revealed}
+                  readOnly={revealed || checking}
                   onChange={(event) => setOpenAnswer(event.target.value)}
                   placeholder="Write your answer, then compare it with ours"
                   className="mt-5 min-h-[7rem] w-full rounded-2xl border-2 border-input bg-background p-4 font-mono text-[0.9375rem] leading-relaxed placeholder:text-muted-foreground"
                 />
-                {revealed && (
+                {verdict && (
                   <div className="mt-4 animate-rise">
                     <p className="font-display font-semibold">Our answer</p>
                     <pre className="mt-2 whitespace-pre-wrap rounded-2xl border-2 border-code-border bg-code p-4 font-mono text-sm leading-relaxed text-code-foreground [overflow-wrap:anywhere]">
-                      {quiz.correctAnswer}
+                      {verdict.answer}
                     </pre>
                   </div>
                 )}
@@ -241,9 +266,13 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
                     number={i + 1}
                     state={stateOf(i)}
                     celebrate={i === selected}
-                    onSelect={() => setSelected(i)}
+                    onSelect={() => !checking && setSelected(i)}
                   >
-                    <InlineCode>{option}</InlineCode>
+                    {question.optionsAreCode ? (
+                      <code className="font-mono text-[0.9375rem] [overflow-wrap:anywhere]">{option}</code>
+                    ) : (
+                      <InlineCode>{option}</InlineCode>
+                    )}
                   </QuizOption>
                 ))}
               </div>
@@ -255,10 +284,10 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
       {/* The bar at the bottom floods with colour and opens to fit the feedback */}
       <motion.div
         ref={footerRef}
-        data-line={last ? RESULT_LINE[last] : undefined}
+        data-line={verdict ? RESULT_LINE[verdict.outcome] : undefined}
         className="relative overflow-hidden border-t-2 border-border"
         initial={false}
-        animate={{ height: revealed ? 'auto' : FOOTER }}
+        animate={{ height: revealed || problem ? 'auto' : FOOTER }}
         transition={springs.gentle}
         onAnimationComplete={() => {
           if (revealed) footerRef.current?.scrollIntoView({ block: 'nearest' });
@@ -271,60 +300,74 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
           animate={{ scaleY: revealed ? 1 : 0 }}
           transition={{ duration: motionTokens.duration.normal, ease: motionTokens.easing.out }}
         />
-        {revealed && last ? (
+        {verdict ? (
           <motion.div
             className="relative flex flex-col gap-4 px-5 py-5 text-line-foreground sm:flex-row sm:items-center sm:gap-8 sm:px-8"
             initial={{ y: motionTokens.distance.lg, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={springs.gentle}
           >
-            <div id={feedbackId} className="flex min-w-0 flex-1 gap-4">
-              <ResultIcon result={last} />
+            <div className="flex min-w-0 flex-1 gap-4">
+              <ResultIcon result={verdict.outcome} />
               <div className="min-w-0">
-                <p className="font-display text-xl font-bold">
-                  {last === 'right' ? 'That’s it' : last === 'wrong' ? 'Not quite' : 'How does yours compare?'}
-                </p>
-                {!isOpen && !answerIsListed && (
-                  <p className="mt-1 leading-snug">
-                    The answer is <InlineCode>{quiz.correctAnswer}</InlineCode>
+                <div id={feedbackId}>
+                  <p className="font-display text-xl font-bold">
+                    {verdict.outcome === 'right' ? 'That’s it' : verdict.outcome === 'wrong' ? 'Not quite' : 'How does yours compare?'}
                   </p>
-                )}
-                {quiz.explanation && (
-                  <p className="mt-1 leading-snug">
-                    <InlineCode>{quiz.explanation}</InlineCode>
-                  </p>
-                )}
-                {unsaved && (
-                  <p className="mt-2 font-semibold leading-snug">
-                    An answer didn&rsquo;t save, so its XP won&rsquo;t count.
-                  </p>
-                )}
+                  {!isOpen && !answerIsListed && (
+                    <p className="mt-1 leading-snug">
+                      The answer is <InlineCode>{verdict.answer}</InlineCode>
+                    </p>
+                  )}
+                  {[verdict.note, verdict.explanation].map(
+                    (text) =>
+                      text && (
+                        <p key={text} className="mt-1 leading-snug">
+                          <InlineCode>{text}</InlineCode>
+                        </p>
+                      ),
+                  )}
+                  {verdict.outcome === 'right' && verdict.idea && verdict.idea.level > verdict.idea.was && (
+                    <p className="mt-2 font-display font-bold leading-snug">
+                      {verdict.idea.name}: now {LEVEL_NAMES[verdict.idea.level].toLowerCase()}
+                    </p>
+                  )}
+                </div>
+                <FollowUps verdict={verdict} />
               </div>
             </div>
-            <Button
-              ref={continueRef}
-              variant="onLine"
-              size="lg"
-              className="shrink-0"
-              onClick={next}
-              disabled={finishing}
-              aria-describedby={feedbackId}
-            >
-              {index + 1 < quizzes.length ? 'Next question' : 'Finish quiz'} <ArrowRight />
+            <Button ref={continueRef} variant="onLine" size="lg" className="shrink-0" onClick={next} aria-describedby={feedbackId}>
+              {index + 1 < questions.length ? 'Next question' : 'Finish quiz'} <ArrowRight />
             </Button>
           </motion.div>
         ) : (
-          <div className="relative flex items-center gap-4 px-5 sm:px-8" style={{ height: FOOTER - 2 }}>
-            {!isOpen && (
-              <p className="hidden items-center gap-1.5 text-sm text-muted-foreground lg:flex">
-                <Key>1</Key> to <Key>{options.length}</Key> to choose, <Key>Enter</Key> to check
+          <div
+            className="relative flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 sm:flex-nowrap sm:px-8"
+            style={{ minHeight: FOOTER - 2 }}
+          >
+            {problem ? (
+              <p role="alert" className="min-w-0 flex-1 font-medium leading-snug text-destructive">
+                {problem}
               </p>
+            ) : (
+              !isOpen && (
+                <p className="hidden items-center gap-1.5 text-sm text-muted-foreground lg:flex">
+                  <Key>1</Key> to <Key>{options.length}</Key> to choose, <Key>Enter</Key> to check
+                </p>
+              )
             )}
-            <Button size="lg" className="ml-auto max-sm:w-full" onClick={check} disabled={!isOpen && selected === null}>
+            <Button
+              size="lg"
+              className="ml-auto shrink-0 max-sm:w-full"
+              onClick={check}
+              disabled={checking || (!isOpen && selected === null)}
+            >
               {isOpen ? (
                 <>
                   <Eye /> Reveal solution
                 </>
+              ) : checking ? (
+                'Checking'
               ) : (
                 'Check answer'
               )}
@@ -336,24 +379,55 @@ export function QuizBlock({ quizzes, quizIds, onComplete }: QuizBlockProps) {
   );
 }
 
-function Question({
-  quiz,
+/** Where to go from an answer: the step that shows it, more about the idea, or a problem that needs it. */
+function FollowUps({ verdict: { outcome, seeAt, idea, problem } }: { verdict: Verdict }) {
+  const player = usePlayer();
+  const wasWrong = outcome === 'wrong';
+  const style =
+    'text-left font-display font-semibold underline decoration-2 underline-offset-4 hover:decoration-4 [&_svg]:inline [&_svg]:h-4 [&_svg]:w-4 [&_svg]:align-[-0.15em]';
+  const links = [
+    player && seeAt && (
+      <button key="see" type="button" className={style} onClick={() => player.show(seeAt.sample, seeAt.step)}>
+        <Play aria-hidden strokeWidth={3} /> See it happen
+      </button>
+    ),
+    // Where there is a player, the idea has been explained on the same page
+    !player && wasWrong && idea && (
+      <a key="idea" href={`/logic/${idea.id}`} target="_blank" className={style}>
+        More about {idea.name} <ArrowUpRight aria-hidden strokeWidth={3} />
+      </a>
+    ),
+    wasWrong && problem && (
+      <a key="problem" href={problem.url} target="_blank" rel="noreferrer" className={style}>
+        Practice it: LeetCode {problem.number}, {problem.title} <ArrowUpRight aria-hidden strokeWidth={3} />
+      </a>
+    ),
+  ].filter(Boolean);
+  return links.length ? <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">{links}</div> : null;
+}
+
+function QuestionText({
+  question: { type, question, code, language, call, line },
   number,
   total,
-  takeFocus,
+  onArrive,
 }: {
-  quiz: GeneratedQuiz;
+  question: Question;
   number: number;
   total: number;
-  /** Move focus here, for a question that replaced the one before */
-  takeFocus: boolean;
+  /** For a question that replaced the one before. It takes focus too. */
+  onArrive?: () => void;
 }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const { label, icon: Icon } = TYPES[quiz.type] ?? TYPES.MULTIPLE_CHOICE!;
+  const { label, icon: Icon } = TYPES[type];
 
+  // Once, when it's on the page. Scrolling any earlier is undone when the old question goes.
   useEffect(() => {
-    if (takeFocus) ref.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
+    if (!onArrive) return;
+    ref.current?.focus({ preventScroll: true });
+    onArrive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -364,9 +438,23 @@ function Question({
         <span className="sr-only">
           Question {number} of {total}.{' '}
         </span>
-        <InlineCode>{quiz.question}</InlineCode>
+        <InlineCode>{question}</InlineCode>
       </h3>
-      {quiz.codeContext && <CodeBlock code={quiz.codeContext} filename="Code for this question" className="mt-5" />}
+      {call && (
+        <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-muted px-4 py-3 font-mono text-sm leading-relaxed [overflow-wrap:anywhere]">
+          {call}
+        </pre>
+      )}
+      {code && (
+        <CodeBlock
+          code={code}
+          language={language}
+          filename="Code for this question"
+          highlight={line ? [line] : []}
+          maxLines={16}
+          className="mt-5"
+        />
+      )}
     </>
   );
 }
@@ -440,19 +528,4 @@ function Key({ children }: { children: React.ReactNode }) {
       {children}
     </kbd>
   );
-}
-
-/** Records an answer. Resolves to whether it was saved. */
-async function saveAnswer(quizId: string | undefined, answer: string, isCorrect: boolean): Promise<boolean> {
-  if (!quizId) return true;
-  try {
-    const response = await fetch('/api/progress/quiz-answer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ quizId, answer, isCorrect }),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
 }

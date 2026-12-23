@@ -75,7 +75,7 @@ export function ImportRepositoryForm() {
               <p className="pt-5 text-center text-sm text-muted-foreground">
                 {state === 'success'
                   ? 'Your course is ready. Opening it now.'
-                  : 'Usually 5 to 15 minutes. You can leave this page and it will keep going.'}
+                  : 'Usually a minute or two. You can leave this page and it will keep going.'}
               </p>
             </motion.div>
           )}

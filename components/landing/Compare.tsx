@@ -12,7 +12,8 @@ const services = ['Gitpath', 'Docs', 'Videos'] as const;
 const rows: { label: string; stops: readonly [boolean, boolean, boolean] }[] = [
   { label: 'Explains this repo’s own code', stops: [true, false, false] },
   { label: 'Quizzes you as you go', stops: [true, false, false] },
-  { label: 'Tracks the concepts you’ve mastered', stops: [true, false, false] },
+  { label: 'Picks LeetCode problems to match', stops: [true, false, false] },
+  { label: 'Tracks the ideas you’ve mastered', stops: [true, false, false] },
   { label: 'Answers questions about the repo', stops: [true, false, false] },
   { label: 'Works for any public repo', stops: [true, false, false] },
   { label: 'Free to use', stops: [true, true, true] },

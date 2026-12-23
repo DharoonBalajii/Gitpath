@@ -1,27 +1,38 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion, useInView, useMotionValueEvent, useScroll } from 'framer-motion';
-import { BookOpen, Code2, Flame, HelpCircle, Lightbulb, Network, RotateCcw, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, Code2, Dumbbell, Flame, HelpCircle, Lightbulb, Play, RotateCcw, Zap } from 'lucide-react';
 import { Reveal } from '@/components/Reveal';
 import { CodeBlock } from '@/components/lesson/CodeBlock';
+import { InlineCode } from '@/components/lesson/InlineCode';
 import { QuizOption, type OptionState } from '@/components/lesson/QuizOption';
 import { CountUp } from '@/components/motion/CountUp';
-import { LinePath } from '@/components/line/LinePath';
+import { PlayerProvider } from '@/components/logic/player-context';
+import { ProblemList } from '@/components/logic/ProblemList';
+import { TracePlayer } from '@/components/logic/TracePlayer';
 import { useReducedMotion } from '@/components/motion/use-reduced-motion';
-import { demoLesson } from '@/lib/demo/demo-lesson';
+import type { Suggestion } from '@/lib/learning/types';
 import type { LineColor } from '@/lib/line/colors';
-import type { Point } from '@/lib/line/geometry';
+import type { LogicRun, PlacedQuestion } from '@/lib/logic/questions';
 import { motionTokens, springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
-import { isCorrectOption } from '@/lib/utils/quiz';
+
+/** What only the server can look up */
+interface TourContent {
+  run: LogicRun;
+  /** About the same function */
+  question: PlacedQuestion;
+  problems: Suggestion[];
+}
 
 interface TourStop {
   title: string;
   body: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   line: LineColor;
-  Demo: () => React.ReactNode;
+  Demo: (content: TourContent) => React.ReactNode;
 }
 
 const stops: TourStop[] = [
@@ -40,22 +51,29 @@ const stops: TourStop[] = [
     Demo: CodeDemo,
   },
   {
-    title: 'See how the ideas connect',
-    body: 'A map links the concepts in the lesson. Tap one to read what it is, why it matters and where else you’ll meet it.',
-    icon: Network,
+    title: 'Watch it run',
+    body: 'Go through the function one step at a time and see every value change. Then try values of your own.',
+    icon: Play,
     line: 'orchid',
-    Demo: MapDemo,
+    Demo: RunDemo,
   },
   {
     title: 'Check it stuck',
-    body: 'Short quizzes come with an explanation for every answer. Go on, try this one.',
+    body: 'Quizzes ask what the code does, and what a small change would do to it. Go on, try this one.',
     icon: HelpCircle,
     line: 'green',
     Demo: QuizDemo,
   },
   {
+    title: 'Take it to LeetCode',
+    body: 'Most code is built on a few dozen ideas. When you’ve met one in your code, or missed a question about it, you get problems that need it.',
+    icon: Dumbbell,
+    line: 'tomato',
+    Demo: LeetCodeDemo,
+  },
+  {
     title: 'Bank the progress',
-    body: 'Lessons and quizzes earn XP, levels and streaks. Your profile follows each concept from introduced to mastered.',
+    body: 'Lessons and quizzes earn XP, levels and streaks. What you miss comes back a day later, until each idea is mastered.',
     icon: Zap,
     line: 'yellow',
     Demo: ProgressDemo,
@@ -63,7 +81,7 @@ const stops: TourStop[] = [
 ];
 
 /** One lesson from top to bottom. The line fills to wherever you have scrolled. */
-export function LessonTour() {
+export function LessonTour(content: TourContent) {
   const listRef = useRef<HTMLOListElement>(null);
   const { scrollYProgress } = useScroll({ target: listRef, offset: ['start 60%', 'end 60%'] });
 
@@ -85,7 +103,7 @@ export function LessonTour() {
             style={{ scaleY: scrollYProgress }}
           />
           {stops.map((stop, i) => (
-            <TourRow key={stop.title} stop={stop} flipped={i % 2 === 1} />
+            <TourRow key={stop.title} stop={stop} content={content} flipped={i % 2 === 1} />
           ))}
         </ol>
       </div>
@@ -93,7 +111,7 @@ export function LessonTour() {
   );
 }
 
-function TourRow({ stop, flipped }: { stop: TourStop; flipped: boolean }) {
+function TourRow({ stop, content, flipped }: { stop: TourStop; content: TourContent; flipped: boolean }) {
   const { title, body, icon: Icon, line, Demo } = stop;
   const stopRef = useRef<HTMLSpanElement>(null);
   const [reached, setReached] = useState(false);
@@ -129,7 +147,7 @@ function TourRow({ stop, flipped }: { stop: TourStop; flipped: boolean }) {
         <p className="mt-3 text-lg leading-relaxed text-muted-foreground">{body}</p>
       </Reveal>
       <Reveal delay={90} className="min-w-0">
-        <Demo />
+        <Demo {...content} />
       </Reveal>
     </li>
   );
@@ -145,8 +163,8 @@ function OverviewDemo() {
         whole pipeline.
       </p>
       <p className="mt-3 leading-relaxed text-muted-foreground">
-        It checks the request, makes sure the same repo is never imported twice, then hands the slow work to a
-        background queue.
+        It checks the request, makes sure the same repo is never imported twice, then leaves the slow work to run
+        in the background.
       </p>
       <div className="mt-5 flex gap-3.5 rounded-xl bg-muted p-4">
         <Lightbulb className="mt-0.5 h-5 w-5 shrink-0 text-line" strokeWidth={2.5} />
@@ -169,11 +187,11 @@ if (existing) {
 }
 
 const repository = await db.repository.create({ data });
-await enqueueRepositoryImport({ repositoryId });`,
+await startImport(repository.id);`,
   steps: [
     { lines: [1, 2, 3], note: 'First, look for the repo in the database.' },
     { lines: [4, 5, 6], note: 'Already imported? Return it and stop here.' },
-    { lines: [8, 9], note: 'Otherwise save it and queue the slow work.' },
+    { lines: [8, 9], note: 'Otherwise save it and start the slow work.' },
   ],
 };
 
@@ -211,99 +229,50 @@ function CodeDemo() {
   );
 }
 
-const mapCentre: Point = [250, 140];
-const mapNodes: { label: string; at: Point; via?: Point; line: LineColor }[] = [
-  { label: 'API routes', at: [70, 50], via: [160, 50], line: 'sky' },
-  { label: 'Validation', at: [430, 50], via: [340, 50], line: 'tomato' },
-  { label: 'Idempotency', at: [70, 230], via: [160, 230], line: 'green' },
-  { label: 'Job queue', at: [430, 230], via: [340, 230], line: 'orchid' },
-];
-
-function MapDemo() {
-  const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, amount: 0.4 });
-  const [hovered, setHovered] = useState<string | null>(null);
-
+/** A real example, followed by the same player that is in every lesson about logic */
+function RunDemo({ run }: TourContent) {
   return (
-    <div ref={ref} aria-hidden className="panel p-3">
-      <svg viewBox="0 0 500 290" className={cn('w-full', !seen && 'invisible')}>
-        {seen &&
-          mapNodes.map((node, i) => (
-            <g
-              key={node.label}
-              className={cn('transition-opacity duration-300', hovered && hovered !== node.label && 'opacity-30')}
-            >
-              <LinePath
-                points={[mapCentre, node.via!, node.at]}
-                line={node.line}
-                width={9}
-                radius={26}
-                delay={0.25 + i * 0.12}
-                time={0.6}
-              />
-            </g>
-          ))}
-        {seen &&
-          mapNodes.map((node, i) => (
-            <g
-              key={node.label}
-              data-line={node.line}
-              transform={`translate(${node.at[0]} ${node.at[1]})`}
-              onMouseEnter={() => setHovered(node.label)}
-              onMouseLeave={() => setHovered(null)}
-            >
-              <g className="animate-pop" style={{ '--delay': `${0.75 + i * 0.12}s` } as React.CSSProperties}>
-                <rect x="-62" y="-20" width="124" height="40" rx="20" className="fill-line" />
-                <text textAnchor="middle" y="5.5" className="fill-line-foreground font-display text-[16px] font-bold">
-                  {node.label}
-                </text>
-              </g>
-            </g>
-          ))}
-        {seen && (
-          <g transform={`translate(${mapCentre[0]} ${mapCentre[1]})`}>
-            <g className="animate-pop">
-              <circle r="44" className="fill-[hsl(var(--stop))] stroke-foreground" strokeWidth="6" />
-              <text textAnchor="middle" y="-2" className="fill-ink font-display text-[15px] font-bold">
-                Import
-              </text>
-              <text textAnchor="middle" y="16" className="fill-ink font-display text-[15px] font-bold">
-                endpoint
-              </text>
-            </g>
-          </g>
-        )}
-      </svg>
-    </div>
+    <PlayerProvider>
+      <TracePlayer run={run} filename="Counting votes" />
+    </PlayerProvider>
   );
 }
 
-const sampleQuiz = demoLesson.quizzes[1]!;
+function LeetCodeDemo({ problems }: TourContent) {
+  return (
+    <>
+      <ProblemList problems={problems} canMark={false} />
+      <Link
+        href="/logic"
+        className="group mt-5 inline-flex items-center gap-1.5 font-display font-semibold underline decoration-primary decoration-2 underline-offset-4 hover:decoration-4"
+      >
+        See all the ideas
+        <ArrowRight aria-hidden className="h-4 w-4 transition-transform duration-300 ease-out group-hover:translate-x-1" />
+      </Link>
+    </>
+  );
+}
 
-function QuizDemo() {
-  const [picked, setPicked] = useState<string | null>(null);
-  const right = picked !== null && isCorrectOption(picked, sampleQuiz.correctAnswer);
+function QuizDemo({ question: { question, options, answer, notes, explanation, optionsAreCode } }: TourContent) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const right = picked === answer;
 
-  const stateOf = (option: string): OptionState => {
+  const stateOf = (option: number): OptionState => {
     if (picked === null) return 'idle';
-    if (isCorrectOption(option, sampleQuiz.correctAnswer)) return 'correct';
+    if (option === answer) return 'correct';
     return option === picked ? 'wrong' : 'dimmed';
   };
 
   return (
     <div className="panel overflow-hidden">
       <div className="p-5 sm:p-6">
-        <p className="display-sm">Why look for the repo before creating it?</p>
+        <p className="font-display text-lg font-semibold leading-snug">
+          <InlineCode>{question}</InlineCode>
+        </p>
         <div className="mt-4 space-y-2.5">
-          {sampleQuiz.options!.map((option, i) => (
-            <QuizOption
-              key={option}
-              number={i + 1}
-              state={stateOf(option)}
-              celebrate={option === picked}
-              onSelect={() => setPicked(option)}
-            >
-              {option}
+          {options.map((option, i) => (
+            <QuizOption key={option} number={i + 1} state={stateOf(i)} celebrate={i === picked} onSelect={() => setPicked(i)}>
+              {optionsAreCode ? <code className="font-mono text-[0.9375rem] [overflow-wrap:anywhere]">{option}</code> : option}
             </QuizOption>
           ))}
         </div>
@@ -322,8 +291,8 @@ function QuizDemo() {
               <div className="flex items-start gap-4 px-6 py-4">
                 <div className="flex-1">
                   <p className="font-display text-lg font-bold">{right ? 'That’s it.' : 'Not quite.'}</p>
-                  <p className="mt-0.5 leading-snug">
-                    If the repo is already there it gets returned, so the expensive work never runs twice.
+                  <p className="mt-0.5 leading-snug [overflow-wrap:anywhere]">
+                    <InlineCode>{(picked !== null && notes[picked]) || explanation}</InlineCode>
                   </p>
                 </div>
                 <button
@@ -343,9 +312,9 @@ function QuizDemo() {
 }
 
 const mastery: { concept: string; level: 1 | 2 | 3; line: LineColor }[] = [
-  { concept: 'Validation', level: 3, line: 'green' },
-  { concept: 'Job queues', level: 2, line: 'sky' },
-  { concept: 'Idempotency', level: 1, line: 'tomato' },
+  { concept: 'Counting', level: 3, line: 'green' },
+  { concept: 'Recursion', level: 2, line: 'sky' },
+  { concept: 'Binary search', level: 1, line: 'tomato' },
 ];
 const masteryNames = ['Introduced', 'Practiced', 'Mastered'];
 
@@ -381,7 +350,7 @@ function ProgressDemo() {
 
       <ul className="mt-6 space-y-3.5">
         {mastery.map((item, row) => (
-          <li key={item.concept} data-line={item.line} className="grid grid-cols-[6rem_1fr] items-center gap-3 sm:grid-cols-[6.5rem_1fr_5rem]">
+          <li key={item.concept} data-line={item.line} className="grid grid-cols-[7rem_1fr] items-center gap-3 sm:grid-cols-[7.5rem_1fr_5rem]">
             <span className="font-display font-semibold">{item.concept}</span>
             <span className="relative flex items-center justify-between">
               <span className="absolute inset-x-1.5 h-1.5 bg-track" />

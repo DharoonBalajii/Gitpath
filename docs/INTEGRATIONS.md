@@ -1,10 +1,11 @@
 # Integrations
 
 Every integration below is **off by default** and turns on the moment you add its
-key(s) to `.env.local` (or your host's env). No code changes needed.
+key(s) to `.env` (or your host's env). No code changes needed.
 
 | Service | Enable by setting | What it does |
 |---|---|---|
+| **Claude** | `ANTHROPIC_API_KEY`, or `AI_PROVIDER="claude"` after `ant auth login` | Writes the explanations in lessons, answers as the tutor |
 | **Clerk** | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` | Hosted auth — sign in with Google/GitHub/email |
 | **Google Analytics** | `NEXT_PUBLIC_GA_ID` | GA4 page/event tracking |
 | **Better Stack** | `BETTER_STACK_SOURCE_TOKEN` | Ships logs; `/api/health` for uptime monitoring |
@@ -12,10 +13,24 @@ key(s) to `.env.local` (or your host's env). No code changes needed.
 | **PostHog** | `NEXT_PUBLIC_POSTHOG_KEY` | Product analytics (autocapture, pageviews) |
 | **Sentry** | `NEXT_PUBLIC_SENTRY_DSN` | Error & performance monitoring |
 
+## Claude (explanations and tutor)
+
+1. Create a key at https://platform.claude.com → API keys, and put it into
+   `ANTHROPIC_API_KEY`. The API has its own account and billing there.
+2. Restart the app and run `pnpm ai:check`. It writes two real lessons and says what they cost.
+3. The model is `claude-haiku-5-5`, the cheapest one. `CLAUDE_MODEL` changes it. Add the new
+   model's price to `lib/ai/pricing.ts` first: without it, the app expects a high price and
+   reaches its limits early.
+4. `AI_MONTHLY_BUDGET_USD`, `AI_DAILY_BUDGET_USD` and `AI_USER_DAILY_BUDGET_USD` limit what the
+   app may spend. As a second safety net, set a spend limit in the Claude Console too.
+
+`/admin/dashboard` shows what was spent, and on what. When a limit is reached or Claude can't
+be reached, lessons are written without AI, and in full once it's back.
+
 ## Clerk (hosted auth)
 
 1. Create an app at https://dashboard.clerk.com, enable Google + GitHub.
-2. Copy the **Publishable key** and **Secret key** into `.env.local`.
+2. Copy the **Publishable key** and **Secret key** into `.env`.
 3. Restart the dev server. A "Sign in with Clerk" option appears on `/login`.
 
 > **Current state:** Clerk is wired (provider, middleware, sign-in UI) and gated.
