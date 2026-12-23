@@ -5,16 +5,14 @@
 // POST  /api/account/delete?cancel=1 → cancel a pending scheduled deletion
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as fs from 'fs';
+import { deleteAccount, DELETION_GRACE_DAYS } from '@/lib/account/deletion';
 import { auth, signOut } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 
 export const dynamic = 'force-dynamic';
 
-const CLONE_BASE_DIR = process.env.CLONE_BASE_DIR ?? '/tmp/gitpath/repos';
-const DELETION_GRACE_DAYS = 30;
-
-// POST — schedule deletion (sets deletionRequestedAt, user has 30 days to cancel)
+// POST — schedule deletion (sets deletionRequestedAt, user has 30 days to cancel;
+// the daily job in /api/cron/delete-accounts then deletes the account)
 // POST ?cancel=1 — cancel a pending deletion
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const session = await auth();
@@ -55,34 +53,7 @@ export async function DELETE(): Promise<NextResponse> {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const userId = session.user.id;
-
-  // Delete any remaining local repo clones for this user
-  try {
-    const repos = await db.repository.findMany({
-      where: { userId },
-      select: { id: true, clonePath: true },
-    });
-    for (const repo of repos) {
-      const clonePath = repo.clonePath ?? `${CLONE_BASE_DIR}/${repo.id}`;
-      if (fs.existsSync(clonePath)) {
-        fs.rmSync(clonePath, { recursive: true, force: true });
-      }
-    }
-  } catch {
-    // Non-fatal — continue with DB deletion even if filesystem cleanup fails
-  }
-
-  // Null out userId on repositories so courses remain publicly accessible
-  // (courses are educational content, not personal data)
-  await db.repository.updateMany({
-    where: { userId },
-    data: { userId: null },
-  });
-
-  // Delete the user — cascades to: accounts, sessions, enrollments,
-  // userProgress, quizAttempts, userBadges, conceptMastery, tutorMessages
-  await db.user.delete({ where: { id: userId } });
+  await deleteAccount(session.user.id);
 
   // Clear the auth session cookie by signing out
   // signOut() redirects, so we handle this on the client after the API returns

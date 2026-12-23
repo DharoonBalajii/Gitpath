@@ -183,6 +183,22 @@ docker compose exec app npx prisma migrate deploy
 
 See [.github/workflows/ci.yml](.github/workflows/ci.yml) for the full CI/CD pipeline.
 
+### Daily account deletion
+
+People who choose "Delete in 30 days" on their profile are deleted by a daily job. Nothing
+runs it unless the server does, so set it up once:
+
+1. Set `CRON_SECRET` in the app's environment (make one with `openssl rand -hex 32`) and restart the app.
+2. Run `crontab -e` on the server and add this line, with your secret, and your port if it isn't 3000:
+
+   ```
+   0 3 * * * curl -sS --fail-with-body -H "Authorization: Bearer YOUR_CRON_SECRET" http://127.0.0.1:3000/api/cron/delete-accounts 2>&1 | logger -t gitpath-deletion
+   ```
+
+3. Run the `curl` part by hand once. It should print something like `{"deleted":0,"failed":0}`.
+
+Each run leaves its result in the system log: `journalctl -t gitpath-deletion`.
+
 ---
 
 ## Environment Variables
@@ -203,4 +219,5 @@ See [.env.example](.env.example) for all required variables.
 - [ ] Prisma migrations run: `prisma migrate deploy`
 - [ ] Seed data populated: `pnpm db:seed`
 - [ ] Worker process running separately from Next.js
+- [ ] `CRON_SECRET` set, and the [daily account deletion](#daily-account-deletion) line in the server's crontab
 - [ ] GitHub Actions secrets configured (`LIGHTSAIL_HOST`, `LIGHTSAIL_USER`, `LIGHTSAIL_SSH_KEY`)
