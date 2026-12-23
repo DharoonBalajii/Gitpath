@@ -5,16 +5,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import { createAIClient, AI_MODEL } from '@/lib/ai/client';
 import { buildTutorSystemPrompt } from '@/lib/ai/prompts';
 import { rateLimit } from '@/lib/utils/rate-limit';
+import { MAX_QUESTION_LENGTH, QUESTIONS_PER_HOUR } from '@/lib/utils/tutor';
 import type { APIResponse, RepositoryGraph, TutorMessageItem } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
 
 const tutorMessageSchema = z.object({
   repositoryId: z.string().cuid(),
-  message: z.string().min(1).max(2000),
+  message: z.string().min(1).max(MAX_QUESTION_LENGTH),
   sessionId: z.string().cuid().optional(),
 });
 
@@ -26,12 +28,14 @@ export async function POST(req: NextRequest) {
 
   const userId = session.user.id;
 
-  // Rate limit tutor: 20 messages per hour per user
-  const rl = rateLimit(`tutor:${userId}`, 20, 60 * 60 * 1000);
+  const rl = rateLimit(`tutor:${userId}`, QUESTIONS_PER_HOUR, 60 * 60 * 1000);
+  const resetsIn = String(Math.ceil((rl.resetAt - Date.now()) / 1000));
+  /** Lets the panel say how many questions are left, and when they come back (in seconds) */
+  const limitHeaders = { 'X-RateLimit-Remaining': String(rl.remaining), 'X-RateLimit-Reset': resetsIn };
   if (!rl.success) {
     return NextResponse.json<APIResponse>(
       { success: false, error: 'Tutor rate limit reached. Try again in an hour.', code: 'RATE_LIMITED' },
-      { status: 429 },
+      { status: 429, headers: { ...limitHeaders, 'Retry-After': resetsIn } },
     );
   }
 
@@ -50,7 +54,7 @@ export async function POST(req: NextRequest) {
   const { repositoryId, message, sessionId } = parsed.data;
 
   const repoGraph = await db.repositoryGraph.findUnique({
-    where: { repositoryId },
+    where: { repositoryId, repository: readableBy(userId) },
     select: {
       conceptTags: true,
       architectureType: true,
@@ -73,7 +77,7 @@ export async function POST(req: NextRequest) {
   // Get or create tutor session
   let tutorSession;
   if (sessionId) {
-    tutorSession = await db.tutorSession.findUnique({ where: { id: sessionId } });
+    tutorSession = await db.tutorSession.findUnique({ where: { id: sessionId, userId, repositoryId } });
   }
   if (!tutorSession) {
     tutorSession = await db.tutorSession.create({
@@ -128,6 +132,9 @@ export async function POST(req: NextRequest) {
 
   const responseStream = new ReadableStream({
     async start(controller) {
+      // Sent first, so an answer that gets stopped part way still belongs to the conversation
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sessionId: tutorSession.id })}\n\n`));
+
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta.content ?? '';
         if (delta) {
@@ -156,6 +163,7 @@ export async function POST(req: NextRequest) {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
+      ...limitHeaders,
     },
   });
 }

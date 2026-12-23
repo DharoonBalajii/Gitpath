@@ -1,218 +1,165 @@
 'use client';
 
-// Danger Zone section shown at the bottom of the profile page.
-// Lets users schedule deletion (30-day grace window) or delete immediately.
+// Lets people schedule the deletion of their account (30 days' notice) or
+// delete it immediately. Shown at the bottom of the profile page.
 
-import { useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Trash2, Clock, X } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 
-interface Props {
-  deletionRequestedAt: Date | null;
-}
-
-type ModalMode = 'schedule' | 'immediate' | null;
+type Mode = 'schedule' | 'now';
 
 const GRACE_DAYS = 30;
+const FAILED = 'That didn’t go through. Check your connection, then try again.';
 
-function scheduledDate(requestedAt: Date): string {
-  const d = new Date(requestedAt);
-  d.setDate(d.getDate() + GRACE_DAYS);
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const dialogs: Record<Mode, { title: string; body: string; confirm: string; busy: string }> = {
+  schedule: {
+    title: 'Schedule your account for deletion?',
+    body: `Your progress, XP, quiz history and tutor conversations will be deleted in ${GRACE_DAYS} days. You can change your mind here any time before then.`,
+    confirm: 'Schedule deletion',
+    busy: 'Scheduling…',
+  },
+  now: {
+    title: 'Delete your account now?',
+    body: 'Your progress, XP, quiz history and tutor conversations will be deleted straight away. This can’t be undone.',
+    confirm: 'Delete my account',
+    busy: 'Deleting…',
+  },
+};
+
+interface Props {
+  /** The day a scheduled deletion is due, already written out. Null if none is scheduled. */
+  deletesOn: string | null;
 }
 
-export function DeleteAccountSection({ deletionRequestedAt }: Props) {
+export function DeleteAccountSection({ deletesOn }: Props) {
   const router = useRouter();
-  const [modal, setModal] = useState<ModalMode>(null);
-  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Kept after closing, so the words don't change while the dialog fades out
+  const [mode, setMode] = useState<Mode>('schedule');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The button that opened the dialog, which gets focus back when it closes */
+  const openerRef = useRef<HTMLButtonElement | null>(null);
 
-  async function handleSchedule() {
-    setLoading(true);
+  const ask = (next: Mode) => (event: MouseEvent<HTMLButtonElement>) => {
+    openerRef.current = event.currentTarget;
+    setMode(next);
+    setError(null);
+    setOpen(true);
+  };
+
+  /** Sends one request. Returns whether it worked, and stays busy if it did. */
+  const send = async (url: string, method: 'POST' | 'DELETE') => {
+    setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/account/delete', { method: 'POST' });
-      if (!res.ok) throw new Error('Request failed');
-      setModal(null);
-      router.refresh();
-    } catch {
-      setError('Something went wrong. Please try again.');
-    } finally {
-      setLoading(false);
+      const response = await fetch(url, { method });
+      if (!response.ok) throw new Error(`Account request failed with ${response.status}`);
+      return true;
+    } catch (cause) {
+      console.error(cause);
+      setError(FAILED);
+      setBusy(false);
+      return false;
     }
-  }
+  };
 
-  async function handleCancel() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/account/delete?cancel=1', { method: 'POST' });
-      if (!res.ok) throw new Error('Request failed');
+  const confirm = async () => {
+    if (mode === 'schedule') {
+      if (!(await send('/api/account/delete', 'POST'))) return;
+      setBusy(false);
+      setOpen(false);
       router.refresh();
-    } catch {
-      setError('Something went wrong. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleImmediate() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/account/delete', { method: 'DELETE' });
-      if (!res.ok) throw new Error('Request failed');
-      // Redirect to home — session will be cleared by middleware on next request
+    } else if (await send('/api/account/delete', 'DELETE')) {
+      // A full page load, so nothing from the old session is left behind
       window.location.href = '/';
-    } catch {
-      setError('Something went wrong. Please try again.');
-      setLoading(false);
     }
-  }
+  };
+
+  const keepAccount = async () => {
+    if (!(await send('/api/account/delete?cancel=1', 'POST'))) return;
+    setBusy(false);
+    router.refresh();
+  };
+
+  const { title, body, confirm: confirmLabel, busy: busyLabel } = dialogs[mode];
 
   return (
-    <>
-      <div className="rounded-2xl border border-red-500/30 bg-red-500/5 p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <AlertTriangle className="h-5 w-5 text-red-500" />
-          <h2 className="text-base font-semibold text-red-500">Danger Zone</h2>
-        </div>
+    <div className="mt-10">
+      <h3 className="font-display text-xl font-bold">Delete account</h3>
 
-        {deletionRequestedAt ? (
-          /* Pending deletion banner */
-          <div className="space-y-3">
-            <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-              <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-400" />
-              <div className="text-sm">
-                <p className="font-medium text-amber-300">Account scheduled for deletion</p>
-                <p className="mt-1 text-amber-400/80">
-                  Your account and all personal data will be permanently deleted on{' '}
-                  <strong className="text-amber-300">{scheduledDate(deletionRequestedAt)}</strong>.
-                  You can cancel this at any time before that date.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCancel}
-                disabled={loading}
-                className="border-border"
-              >
-                <X className="mr-1.5 h-3.5 w-3.5" />
-                Cancel deletion
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setModal('immediate')}
-                disabled={loading}
-                className="bg-red-600 text-white hover:bg-red-700"
-              >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                Delete now
-              </Button>
-            </div>
-            {error && <p className="text-sm text-red-400">{error}</p>}
+      {deletesOn ? (
+        <>
+          <p className="mt-3 flex gap-3 rounded-xl bg-destructive/10 p-4 leading-relaxed">
+            <CalendarClock aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+            <span>
+              Your account is due to be deleted on <strong className="font-semibold">{deletesOn}</strong>. You can keep
+              it any time before then.
+            </span>
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button variant="outline" onClick={keepAccount} disabled={busy}>
+              Keep my account
+            </Button>
+            <Button variant="ghost" onClick={ask('now')} disabled={busy} className="text-destructive hover:text-destructive">
+              Delete now
+            </Button>
           </div>
-        ) : (
-          /* Default state */
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Deleting your account removes all personal data — your progress, XP, quiz history,
-              and tutor conversations. Courses you&apos;ve imported remain available publicly.
-              You have a {GRACE_DAYS}-day window to change your mind after requesting deletion.
+          {error && !open && (
+            <p role="alert" className="mt-3 text-destructive">
+              {error}
             </p>
-            <div className="flex flex-wrap gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setModal('schedule')}
-                className="border-red-500/40 text-red-400 hover:border-red-500 hover:bg-red-500/10 hover:text-red-300"
-              >
-                <Clock className="mr-1.5 h-3.5 w-3.5" />
-                Request deletion ({GRACE_DAYS}-day notice)
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setModal('immediate')}
-                className="border-red-500/60 text-red-400 hover:bg-red-600 hover:text-white"
-              >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                Delete immediately
-              </Button>
-            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="mt-2 max-w-xl text-pretty leading-relaxed text-muted-foreground">
+            This removes your progress, XP, quiz history and tutor conversations. Courses you imported stay public.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button variant="outline" onClick={ask('schedule')}>
+              Delete in {GRACE_DAYS} days
+            </Button>
+            <Button variant="ghost" onClick={ask('now')} className="text-destructive hover:text-destructive">
+              Delete now
+            </Button>
           </div>
-        )}
-      </div>
-
-      {/* Confirm modal */}
-      {modal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          onClick={() => !loading && setModal(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-500/15">
-                <AlertTriangle className="h-5 w-5 text-red-500" />
-              </div>
-              <h3 className="text-lg font-semibold">
-                {modal === 'schedule' ? 'Schedule account deletion?' : 'Delete account now?'}
-              </h3>
-            </div>
-
-            {modal === 'schedule' ? (
-              <p className="text-sm text-muted-foreground">
-                Your account will be queued for deletion. All personal data will be permanently
-                removed in <strong className="text-foreground">{GRACE_DAYS} days</strong>. You can
-                cancel this from your profile page at any time before that date.
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                This will <strong className="text-red-400">immediately and permanently</strong> delete
-                your account, all learning progress, XP, quiz history, and tutor conversations.{' '}
-                <strong className="text-foreground">This cannot be undone.</strong>
-              </p>
-            )}
-
-            {error && (
-              <p className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setModal(null)}
-                disabled={loading}
-                className="border-border"
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                onClick={modal === 'schedule' ? handleSchedule : handleImmediate}
-                disabled={loading}
-                className="bg-red-600 text-white hover:bg-red-700"
-              >
-                {loading
-                  ? 'Processing…'
-                  : modal === 'schedule'
-                  ? `Schedule deletion`
-                  : 'Delete my account'}
-              </Button>
-            </div>
-          </div>
-        </div>
+        </>
       )}
-    </>
+
+      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            openerRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription className="pt-2 text-base">{body}</DialogDescription>
+          </DialogHeader>
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="mt-2">
+            <DialogClose asChild>
+              <Button variant="outline" disabled={busy}>
+                Keep my account
+              </Button>
+            </DialogClose>
+            <Button variant="destructive" onClick={confirm} disabled={busy}>
+              {busy ? busyLabel : confirmLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

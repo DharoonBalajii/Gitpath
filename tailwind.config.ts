@@ -12,12 +12,14 @@ const config: Config = {
     path.join(root, 'pages/**/*.{js,ts,jsx,tsx,mdx}'),
     path.join(root, 'components/**/*.{js,ts,jsx,tsx,mdx}'),
     path.join(root, 'app/**/*.{js,ts,jsx,tsx,mdx}'),
+    path.join(root, 'lib/**/*.{ts,tsx}'),
   ],
   theme: {
     extend: {
       colors: {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
+        ink: 'hsl(var(--ink))',
         card: {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
@@ -49,80 +51,101 @@ const config: Config = {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
-        chart: {
-          '1': 'hsl(var(--chart-1))',
-          '2': 'hsl(var(--chart-2))',
-          '3': 'hsl(var(--chart-3))',
-          '4': 'hsl(var(--chart-4))',
-          '5': 'hsl(var(--chart-5))',
+        // An unlit stretch of line: progress that hasn't happened yet
+        track: 'hsl(var(--track))',
+        // `line` is whichever colour the nearest [data-line] ancestor sets, so a
+        // module's colour reaches everything inside it. See globals.css.
+        line: {
+          DEFAULT: 'hsl(var(--line))',
+          foreground: 'hsl(var(--on-line))',
+          yellow: 'hsl(var(--line-yellow))',
+          tomato: 'hsl(var(--line-tomato))',
+          sky: 'hsl(var(--line-sky))',
+          green: 'hsl(var(--line-green))',
+          orchid: 'hsl(var(--line-orchid))',
         },
-        sidebar: {
-          DEFAULT: 'hsl(var(--sidebar-background))',
-          foreground: 'hsl(var(--sidebar-foreground))',
-          primary: 'hsl(var(--sidebar-primary))',
-          'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
-          accent: 'hsl(var(--sidebar-accent))',
-          'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
-          border: 'hsl(var(--sidebar-border))',
-          ring: 'hsl(var(--sidebar-ring))',
-        },
-        // Gitpath brand
-        g2c: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
-        },
-        xp: {
-          DEFAULT: '#f59e0b',
-          light: '#fef3c7',
-        },
-        brand: {
-          indigo: '#6366f1',
-          violet: '#a855f7',
-          fuchsia: '#ec4899',
-          cyan: '#22d3ee',
-          emerald: '#10b981',
+        code: {
+          DEFAULT: 'hsl(var(--code))',
+          foreground: 'hsl(var(--code-foreground))',
+          muted: 'hsl(var(--code-muted))',
+          border: 'hsl(var(--code-border))',
         },
       },
       borderRadius: {
         lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
+        md: 'calc(var(--radius) - 4px)',
+        sm: 'calc(var(--radius) - 7px)',
       },
       fontFamily: {
-        sans: ['var(--font-geist-sans)', 'system-ui', 'sans-serif'],
-        mono: ['var(--font-geist-mono)', 'monospace'],
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
+      },
+      transitionTimingFunction: {
+        out: 'var(--ease-out)',
+        'in-out': 'var(--ease-in-out)',
       },
       animation: {
-        'fade-in': 'fadeIn 0.3s ease-in-out',
-        'slide-up': 'slideUp 0.3s ease-out',
-        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'bounce-subtle': 'bounceSubtle 1s ease-in-out infinite',
-        shimmer: 'shimmer 2s linear infinite',
+        'fade-in': 'fade-in 0.4s var(--ease-out) backwards',
+        rise: 'rise 0.7s var(--ease-out) var(--delay, 0s) backwards',
+        pop: 'pop 0.5s var(--ease-out) var(--delay, 0s) backwards',
+        wipe: 'wipe 0.8s var(--ease-in-out) var(--delay, 0s) backwards',
+        ping: 'ping-ring 2s var(--ease-out) infinite',
+        bob: 'bob 2.4s ease-in-out infinite',
+        marquee: 'marquee 40s linear infinite',
+        run: 'run 1.3s var(--ease-out) var(--delay, 0s) backwards',
+        wiggle: 'wiggle 0.55s ease-in-out',
+        travel: 'travel 7s linear infinite',
+        shuttle: 'shuttle 1.6s var(--ease-in-out) infinite',
+        shimmer: 'shimmer 1.8s linear infinite',
+        'accordion-down': 'accordion-down 0.3s var(--ease-out)',
+        'accordion-up': 'accordion-up 0.22s var(--ease-out)',
       },
       keyframes: {
-        fadeIn: {
-          '0%': { opacity: '0' },
-          '100%': { opacity: '1' },
+        'fade-in': { from: { opacity: '0' } },
+        rise: { from: { opacity: '0', transform: 'translateY(18px)' } },
+        pop: {
+          '0%': { opacity: '0', transform: 'scale(0.3)' },
+          '60%': { opacity: '1', transform: 'scale(1.12)' },
+          '100%': { opacity: '1', transform: 'scale(1)' },
         },
-        slideUp: {
-          '0%': { transform: 'translateY(10px)', opacity: '0' },
-          '100%': { transform: 'translateY(0)', opacity: '1' },
+        /** Uncovers something from left to right */
+        wipe: { from: { clipPath: 'inset(0 100% 0 0)' }, to: { clipPath: 'inset(0 0 0 0)' } },
+        'ping-ring': {
+          '0%': { opacity: '0.6', transform: 'scale(1)' },
+          '80%, 100%': { opacity: '0', transform: 'scale(1.9)' },
         },
-        bounceSubtle: {
-          '0%, 100%': { transform: 'translateY(-2px)' },
-          '50%': { transform: 'translateY(0)' },
+        bob: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-5px)' },
         },
+        marquee: { to: { transform: 'translateX(-50%)' } },
+        /** In from behind the left edge, for a runner that starts 2.75rem wide */
+        run: { from: { transform: 'translateX(calc(-100% + 2.75rem))' } },
+        wiggle: {
+          '0%, 100%': { transform: 'rotate(0)' },
+          '25%': { transform: 'rotate(-9deg)' },
+          '50%': { transform: 'rotate(7deg)' },
+          '75%': { transform: 'rotate(-4deg)' },
+        },
+        /** Along an offset-path, resting out of sight between trips */
+        travel: {
+          '0%': { offsetDistance: '0%' },
+          '45%, 100%': { offsetDistance: '100%' },
+        },
+        /** A short bar running the length of its track, for work with no known end */
+        shuttle: { from: { transform: 'translateX(-100%)' }, to: { transform: 'translateX(300%)' } },
         shimmer: {
-          '0%': { backgroundPosition: '-200% 0' },
-          '100%': { backgroundPosition: '200% 0' },
+          from: { backgroundPosition: '200% 0' },
+          to: { backgroundPosition: '-200% 0' },
+        },
+        'accordion-down': {
+          from: { height: '0' },
+          to: { height: 'var(--radix-accordion-content-height)' },
+        },
+        'accordion-up': {
+          from: { height: 'var(--radix-accordion-content-height)' },
+          to: { height: '0' },
         },
       },
     },

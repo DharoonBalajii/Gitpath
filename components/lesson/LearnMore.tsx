@@ -1,11 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import { X, ExternalLink, BookOpen, Lightbulb, ChevronRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { conceptName } from '@/lib/utils/concepts';
+import { InlineCode } from './InlineCode';
 
 interface LearnMoreProps {
   concept: string;
-  children?: React.ReactNode;
+  /** Opens the explanation. Must be a single button. Defaults to a small chip. */
+  children?: React.ReactElement;
 }
 
 // Static knowledge base for common concepts — enough to enrich any generated course.
@@ -55,73 +65,53 @@ const FALLBACK = {
   goDeeper: ['Official documentation for the framework or library', 'Source code of popular open-source projects using this pattern', 'Blog posts on the trade-offs', 'Conference talks on design decisions'],
 };
 
+/** A concept that opens into a short explanation. */
 export function LearnMore({ concept, children }: LearnMoreProps) {
-  const [open, setOpen] = useState(false);
   const slug = concept.toLowerCase().replace(/\s+/g, '-');
   const info = CONCEPT_KNOWLEDGE[slug] ?? FALLBACK;
-  const displayName = concept.replace(/[-_]/g, ' ');
+  const name = conceptName(concept);
 
   return (
-    <>
-      <button
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-full border border-brand-violet/40 bg-brand-violet/5 px-2.5 py-1 text-[11px] font-medium text-brand-violet transition-all hover:bg-brand-violet/15"
-      >
-        {children ?? displayName}
-        <ChevronRight className="h-3 w-3" />
-      </button>
-
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" onClick={() => setOpen(false)}>
-          {/* backdrop */}
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-
-          {/* panel */}
-          <div
-            className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-2xl gradient-border glass-card p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+    <Dialog>
+      <DialogTrigger asChild>
+        {children ?? (
+          <button
+            type="button"
+            className="group inline-flex items-center gap-1.5 rounded-full border-2 border-border bg-card px-3.5 py-1.5 font-display font-semibold transition-colors hover:border-line"
           >
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-brand-violet">Deep dive</p>
-                <h3 className="mt-0.5 text-xl font-bold capitalize">{displayName}</h3>
-              </div>
-              <button onClick={() => setOpen(false)} className="rounded-lg p-1.5 hover:bg-accent text-muted-foreground transition-colors">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            {name}
+            <ArrowUpRight className="h-4 w-4 text-line transition-transform duration-300 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+          </button>
+        )}
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{name}</DialogTitle>
+          <DialogDescription className="pt-2 text-base"><InlineCode>{info.summary}</InlineCode></DialogDescription>
+        </DialogHeader>
 
-            <div className="space-y-4 text-sm">
-              <div className="rounded-xl border border-border bg-background/40 p-4">
-                <p className="mb-1.5 flex items-center gap-1.5 font-semibold text-foreground"><BookOpen className="h-4 w-4 text-brand-indigo" /> What is it?</p>
-                <p className="text-muted-foreground leading-relaxed">{info.summary}</p>
-              </div>
-
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-                <p className="mb-1.5 flex items-center gap-1.5 font-semibold text-amber-500"><Lightbulb className="h-4 w-4" /> Why it matters</p>
-                <p className="text-muted-foreground leading-relaxed">{info.whyItMatters}</p>
-              </div>
-
-              <div className="rounded-xl border border-brand-cyan/20 bg-brand-cyan/5 p-4">
-                <p className="mb-1.5 font-semibold text-brand-cyan">In the real world</p>
-                <p className="text-muted-foreground leading-relaxed">{info.realWorld}</p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-background/40 p-4">
-                <p className="mb-2 font-semibold text-foreground">Go deeper</p>
-                <ul className="space-y-1.5">
-                  {info.goDeeper.map((t) => (
-                    <li key={t} className="flex items-start gap-2 text-muted-foreground">
-                      <ExternalLink className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-brand-violet" />
-                      {t}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
+        <div className="space-y-5 leading-relaxed">
+          <section>
+            <h3 className="font-display text-lg font-bold">Why it matters</h3>
+            <p className="mt-1 text-muted-foreground"><InlineCode>{info.whyItMatters}</InlineCode></p>
+          </section>
+          <section>
+            <h3 className="font-display text-lg font-bold">Where you&rsquo;ll meet it</h3>
+            <p className="mt-1 text-muted-foreground"><InlineCode>{info.realWorld}</InlineCode></p>
+          </section>
+          <section className="rounded-xl bg-muted p-5">
+            <h3 className="font-display text-lg font-bold">Look up next</h3>
+            <ul className="mt-2 space-y-1.5 text-muted-foreground">
+              {info.goDeeper.map((topic) => (
+                <li key={topic} className="flex gap-3">
+                  <span aria-hidden data-line="yellow" className="mt-[0.55em] h-2 w-2 shrink-0 rounded-full bg-line" />
+                  {topic}
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-      )}
-    </>
+      </DialogContent>
+    </Dialog>
   );
 }

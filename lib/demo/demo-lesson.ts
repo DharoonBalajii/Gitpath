@@ -4,9 +4,8 @@
 
 import type { GeneratedLesson } from '@/lib/types/index';
 
-export const demoLesson: GeneratedLesson & { moduleTitle: string; courseTitle: string } = {
-  courseTitle: 'Spotify Clone',
-  moduleTitle: 'Module 2 · Backend & Data',
+export const demoLesson: GeneratedLesson & { moduleTitle: string } = {
+  moduleTitle: 'Backend and data',
   order: 4,
   title: 'The Repository Import Endpoint',
   description:

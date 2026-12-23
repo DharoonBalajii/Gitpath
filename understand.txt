@@ -42,9 +42,9 @@ middleware.ts           Edge-safe request guard. Runs on every request BEFORE pa
 next.config.mjs         Next.js configuration. Security headers (CSP, HSTS, etc.),
                         image domains, and environment variable forwarding.
 
-tailwind.config.ts      Tailwind CSS configuration. Adds custom brand colours
-                        (brand-indigo, brand-violet), animation utilities,
-                        and the "accent-gradient" class used throughout the UI.
+tailwind.config.ts      Tailwind CSS configuration. Adds the theme colours, including
+                        the five "line" colours (one for each course module), the
+                        fonts, and the CSS animations used throughout the UI.
 
 tsconfig.json           TypeScript config. Sets "@/*" path alias to project root.
 
@@ -68,7 +68,7 @@ schema.prisma           The database schema. One source of truth for all tables.
                           User          — learner accounts, XP, level, vibeScore
                           Account       — OAuth provider links (NextAuth)
                           Session       — DB-backed NextAuth sessions
-                          Repository    — a cloned GitHub repo (owner-scoped)
+                          Repository    — a cloned GitHub repo, one row per address
                           RepositoryGraph — static analysis result (JSON)
                           Course        — the AI-generated course for a repo
                           Module        — a chapter within a course
@@ -148,7 +148,25 @@ lib/queue/              BullMQ queue definition and worker for production use.
                         The worker processes generation jobs asynchronously so
                         the web server stays responsive.
 
+lib/github.ts           Asks GitHub, without the server's token, whether a repo is
+                        public. Importing checks this first.
+
+lib/line/               Geometry for the course lines: rounded paths, where each
+                        module branches off and joins again, and which colour it gets.
+
+lib/motion-tokens.ts    Shared animation timings and springs. Components import these
+                        instead of writing their own numbers.
+
+lib/queries/            Database queries shared by more than one page.
+lib/queries/repository-access.ts  Who may open a repo and its course: everyone if the
+                        repo is public, only the person who imported it if it's
+                        private. Put readableBy() in the `where` of anything that
+                        looks up a repo, course, lesson or quiz by id.
+
 lib/utils/cn.ts         Tiny utility: merges Tailwind class names with clsx + tailwind-merge.
+lib/utils/course-progress.ts  How far through a course someone is, and which lesson is next.
+lib/utils/badges.ts     Works out which badges are unlocked from real progress.
+lib/utils/lesson-content.ts   Cleans up AI-written lesson data before it's shown.
 lib/utils/xp.ts         XP and level calculation functions:
                           levelFromXp(xp)         — level 1-100 from raw XP
                           xpToReachLevel(n)        — total XP needed to reach level n
@@ -169,9 +187,15 @@ app/layout.tsx          Root layout. Wraps everything in ThemeProvider (next-the
                         PostHog, Google Analytics, and Sentry.
 
 app/globals.css         Global CSS. Defines CSS custom properties (--background,
-                        --foreground, --brand-indigo, etc.) for light and dark mode.
-                        Contains utility classes: .accent-gradient-bg, .lift-card,
-                        .glow-blob, .text-accent-gradient.
+                        --foreground, --line, etc.) for light and dark mode.
+                        data-line="tomato" (or sky, green, orchid, yellow) on an
+                        element sets the colour bg-line and text-line use inside it.
+                        Contains shared classes: .display-*, .panel, .press, .coin,
+                        .draw, .grow-x, .lesson-text.
+
+app/not-found.tsx       Shown for addresses that don't exist.
+app/error.tsx           Shown when a page fails to load, with a "Try again" button.
+app/icon.svg            The browser tab icon.
 
 app/page.tsx            Public landing page (/). Shows hero, features, comparison
                         table, FAQ. Redirects authenticated users to /dashboard.
@@ -193,38 +217,43 @@ app/(app)/layout.tsx          Shared layout for all logged-in pages.
                               if not authenticated. Renders the AppSidebar.
 
 app/(app)/dashboard/page.tsx  Main dashboard (/dashboard). Shows:
-                              - StatsCards (XP, level, streak, concept count)
-                              - VibeBar (animated coding activity bar)
-                              - "My Repositories" list (only the user's own repos)
+                              - ContinueCard (the next lesson to take)
                               - Import form (paste a GitHub URL)
+                              - StatsCards (XP, level, lessons, courses, streak)
+                              - VibeBar (animated coding activity bar)
+                              - "Your repositories" list (only the user's own repos)
 
 app/(app)/explore/page.tsx    Repository list page (/explore). Shows the same repos
                               as the dashboard list view. Scoped to session.user.id.
 
 app/(app)/profile/page.tsx    User profile (/profile). Shows:
-                              - Level progress bar
-                              - Stat boxes (streak, concepts, mastered, member since)
-                              - "Concepts I've Mastered" (3 tiers: Introduced / Practiced / Mastered)
-                              - "Completed Lessons" list with XP earned
+                              - "Your line so far": finished lessons, newest first, with XP earned
+                              - Level progress and totals
+                              - Concepts (3 tiers: Introduced / Practiced / Mastered)
+                              - Sign out and delete account
 
 app/(app)/leaderboard/page.tsx  Top 10 users by XP (/leaderboard). Includes
                                 10 pre-seeded fake users so new users have targets
-                                to beat. Shows "YOU" badge on the current user's row.
+                                to beat. Shows "You" on the current user's row, and
+                                adds that row at the end if they're outside the top 10.
 
-app/(app)/achievements/page.tsx  Badges and achievements page (/achievements).
+app/(app)/achievements/page.tsx  Badges and achievements page (/achievements). Four
+                                 lines (lessons, repos, streak, level) with a badge
+                                 at each stop.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/learn/ — Lesson rendering
 ────────────────────────────────────────────────────────────────────────────────
 
-app/learn/[courseId]/page.tsx         Course overview page. Lists all modules and
-                                      lessons with completion status and XP.
+app/learn/[courseId]/page.tsx         Course overview page. Draws the course as a map
+                                      (CourseMap): modules branch off a main line and
+                                      lessons are stops, with completion status and XP.
 
 app/learn/[courseId]/lesson/[lessonId]/page.tsx
                                       Individual lesson page. Fetches the lesson
                                       from the DB, maps it to GeneratedLesson shape,
-                                      and renders LessonTemplate. Computes nextLessonId
-                                      so "Next lesson" button works automatically.
+                                      and renders LessonTemplate. lessonAfter() finds
+                                      the next lesson still to do.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/admin/ — Admin panel (separate auth, no user sidebar)
@@ -257,7 +286,8 @@ app/api/auth/[...nextauth]/route.ts   NextAuth handler. Handles GitHub OAuth
 
 app/api/repositories/route.ts        POST — imports a new GitHub repo.
                                       Clones, analyses, kicks off course generation.
-                                      Scoped to session.user.id (repos are private).
+                                      Public repos only. If someone has already
+                                      imported it, everyone shares that course.
 
 app/api/progress/quiz-answer/route.ts POST — records a quiz answer.
                                       Awards XP (15 correct / 5 wrong), increments
@@ -310,37 +340,51 @@ components/ui/            shadcn/ui primitive components (Button, Avatar, Dialog
                           from a package, so they can be customised freely.
 
 components/Reveal.tsx     Intersection-observer animation wrapper. Children fade+slide
-                          in when they scroll into view. Used on the landing page.
+                          in when they scroll into view. Used throughout the site.
 
-components/ThemeToggle.tsx  Sun/moon toggle button. Calls next-themes setTheme().
+components/ThemeToggle.tsx  Sun/moon toggle button. Calls next-themes setTheme(). The new
+                          theme spreads out in a circle from the button.
+
+components/motion/        Shared animation pieces: the page loading line, counting
+                          numbers, bursts, reading progress, and useReducedMotion
+                          (use that one, not framer-motion's).
+components/line/          Drawing pieces for the lines: LinePath (a line that draws
+                          itself), CourseStrip (a course in one row), ContentsLine.
+components/course/CourseMap.tsx  The course map on /learn/[courseId].
 
 components/layout/
   AppSidebar.tsx          Left sidebar for all logged-in pages. Shows nav items
                           (Dashboard, Repositories, Leaderboard, Achievements, Profile),
                           the user's avatar, and Privacy/Terms micro-links at the bottom.
+  TabBar.tsx              The same nav items along the bottom on phones and tablets.
   TopBar.tsx              Top bar shown on dashboard pages. Shows XP progress badge
                           and level indicator.
+  SiteHeader.tsx          Header for the public pages. LearnHeader.tsx is the slimmer
+                          one for courses and lessons.
+  EndOfLine.tsx           The layout of the not-found and error pages.
 
 components/landing/
-  LiveGraphBackground.tsx   Animated canvas that draws a live node-network graph.
-                            Used as the hero section background on the landing page.
-  InteractiveMindmap.tsx    SVG mindmap preview in the browser mockup on the landing
-                            page. Animates concept nodes connecting to a central repo node.
+  Hero.tsx                  The headline and the route map of a sample repo. RouteMap.tsx
+                            draws the map; sample-routes.ts holds the sample repos.
+  HowItWorks.tsx, LessonTour.tsx, Principles.tsx, Compare.tsx, Faq.tsx, FinalCta.tsx
+                            The other sections, one file each, in page order.
+  LiveGraphBackground.tsx, InteractiveMindmap.tsx
+                            From the previous design. Nothing uses them now.
 
 components/dashboard/
-  StatsCards.tsx            Four stat cards shown at the top of the dashboard:
-                            XP (with progress bar to next level), Streak,
-                            Concepts mastered, Lessons completed.
-  VibeBar.tsx               Animated "Vibe Coding Bar". Reads rawVibe from the User
-                            model, normalises it to 0-100, and fills a gradient bar
-                            with a pulsing dot. Uses requestAnimationFrame for smooth
-                            count-up animation.
+  StatsCards.tsx            XP, the way to the next level, and a row of totals.
+                            Shared by the dashboard and the profile.
+  VibeBar.tsx               Animated "Vibe" line. Reads rawVibe from the User model,
+                            normalises it to 0-100, and moves a marker along the line.
+  ImportSteps.tsx           The three import steps, shared by the form and the
+                            progress card that follows you between pages.
 
 components/lesson/
   LessonTemplate.tsx        Main lesson renderer. Accepts a GeneratedLesson object
                             and renders: concept map, code snippets, explanation,
                             real-world analogy, quiz, best practices.
-                            Handles "complete lesson" API call on quiz finish.
+  LessonEnd.tsx             The quiz and the finish panel. Handles the "complete lesson"
+                            API call on quiz finish, retries, and the celebration.
   QuizBlock.tsx             Quiz UI. Supports MULTIPLE_CHOICE, CODE_COMPLETION,
                             DEBUGGING, ARCHITECTURE, FREE_RESPONSE quiz types.
                             Calls POST /api/progress/quiz-answer on each answer.
@@ -357,7 +401,8 @@ components/lesson/
 components/admin/
   AdminDashboardClient.tsx  Client component for the admin dashboard. Receives stats
                             as props from the server component. Handles logout button,
-                            refresh button, stat cards, user tables, and CSS bar charts.
+                            refresh button, stat cards and user tables.
+  DayBars.tsx               The bar charts of lessons and accounts per day.
 
 ────────────────────────────────────────────────────────────────────────────────
 pages/ — Legacy Pages Router (only for special cases)
@@ -492,7 +537,9 @@ SECURITY NOTES
 - GitHub OAuth tokens are encrypted with AES-256-GCM before storage (lib/crypto/)
 - Admin sessions use HMAC-SHA256 signed tokens with expiry (24h)
 - Admin password comparison uses crypto.timingSafeEqual (prevents timing attacks)
-- Repository queries are always scoped to session.user.id (no cross-user data leak)
+- Courses from public repos are shared between everyone signed in. A private repo and
+  its course can only be opened by the person who imported it, and everyone else gets
+  "not found" (readableBy() in lib/queries/repository-access.ts)
 - Admin panel is robots=noindex and behind a separate auth system
 - The admin panel NEVER returns GitHub tokens, passwords, or session secrets
 - httpOnly cookies prevent JavaScript from reading auth tokens (XSS protection)

@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   ChevronLeft, ChevronRight, CheckCircle2, Trophy, Clock, Lightbulb,
-  Code2, Layers, Target, BookOpen, Cpu, MessageSquare,
+  Code2, Layers, Target, BookOpen, Cpu,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +14,6 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { QuizCard } from '@/components/quiz/QuizCard';
 import { FlowDiagram } from '@/components/course/FlowDiagram';
-import { TutorPanel } from '@/components/tutor/TutorPanel';
 import type { CodeSnippet, ArchitecturalDecision } from '@/lib/types/index';
 
 interface Lesson {
@@ -56,7 +55,6 @@ interface LessonViewerProps {
   totalLessons: number;
   completedCount: number;
   quizAttemptMap: Record<string, { isCorrect: boolean; answer: string }>;
-  repositoryId: string;
 }
 
 export function LessonViewer({
@@ -68,12 +66,10 @@ export function LessonViewer({
   totalLessons,
   completedCount,
   quizAttemptMap,
-  repositoryId,
 }: LessonViewerProps) {
   const [completed, setCompleted] = useState(initialCompleted);
   const [xpEarned, setXpEarned] = useState(0);
   const [showXP, setShowXP] = useState(false);
-  const [tutorOpen, setTutorOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const handleComplete = () => {
@@ -310,18 +306,6 @@ export function LessonViewer({
         </div>
       </div>
 
-      {/* AI Tutor panel */}
-      <div className={`border-l border-border bg-card transition-all duration-300 flex-shrink-0 ${tutorOpen ? 'w-80' : 'w-0'} overflow-hidden`}>
-        {tutorOpen && <TutorPanel repositoryId={repositoryId} onClose={() => setTutorOpen(false)} />}
-      </div>
-
-      {/* Tutor toggle */}
-      <button
-        onClick={() => setTutorOpen(!tutorOpen)}
-        className="fixed bottom-6 right-6 w-12 h-12 rounded-full bg-g2c-600 hover:bg-g2c-700 flex items-center justify-center shadow-lg transition-colors"
-      >
-        <MessageSquare className="w-5 h-5 text-white" />
-      </button>
 
       {/* XP toast */}
       {showXP && (

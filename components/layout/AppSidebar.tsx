@@ -2,83 +2,78 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { cn } from '@/lib/utils/cn';
-import { LayoutDashboard, User, GitBranch, Trophy, Code2, Medal } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Logo } from '@/components/brand/Logo';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-
-const navItems = [
-  { href: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { href: '/explore', icon: GitBranch, label: 'Repositories' },
-  { href: '/leaderboard', icon: Medal, label: 'Leaderboard' },
-  { href: '/achievements', icon: Trophy, label: 'Achievements' },
-  { href: '/profile', icon: User, label: 'Profile' },
-];
+import { springs } from '@/lib/motion-tokens';
+import { cn } from '@/lib/utils/cn';
+import { isActivePath, navItems } from './nav-items';
 
 interface AppSidebarProps {
   user: {
     name?: string | null;
     email?: string | null;
     image?: string | null;
-    id?: string;
   };
 }
 
+/** Main navigation on wide screens. Phones and tablets get <TabBar /> instead. */
 export function AppSidebar({ user }: AppSidebarProps) {
   const pathname = usePathname();
 
   return (
-    <aside className="w-56 border-r border-border bg-card flex flex-col flex-shrink-0 h-screen sticky top-0">
-      {/* Logo */}
-      <div className="p-4 border-b border-border">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl brand-gradient flex items-center justify-center shadow-lg shadow-brand-indigo/30">
-            <Code2 className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-bold text-sm tracking-tight">Gitpath</span>
-        </Link>
-      </div>
+    <aside aria-label="Sidebar" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r-2 border-border px-3 pb-4 lg:flex">
+      <Link href="/dashboard" className="flex h-[70px] items-center rounded-lg px-2.5" aria-label="Gitpath dashboard">
+        <Logo />
+      </Link>
 
-      {/* Nav */}
-      <nav className="flex-1 p-3 space-y-1">
+      <nav aria-label="Main" className="isolate mt-3 flex-1 space-y-1">
         {navItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+          const active = isActivePath(pathname, item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all',
-                isActive
-                  ? 'bg-gradient-to-r from-brand-indigo/15 to-brand-violet/10 text-brand-indigo dark:text-white border border-brand-violet/30 shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+                'group relative flex h-12 items-center gap-3 rounded-xl px-3.5 font-display text-[1.0625rem] font-semibold transition-colors',
+                active ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <item.icon className="w-4 h-4" />
+              {active ? (
+                <motion.span
+                  layoutId="sidebar-active"
+                  className="absolute inset-0 -z-10 rounded-xl bg-primary"
+                  transition={springs.snappy}
+                />
+              ) : (
+                <span className="absolute inset-0 -z-20 rounded-xl bg-accent opacity-0 transition-opacity group-hover:opacity-100" />
+              )}
+              <item.icon className="h-5 w-5 transition-transform duration-300 ease-out group-hover:scale-110" strokeWidth={2.25} />
               {item.label}
             </Link>
           );
         })}
       </nav>
 
-      {/* User */}
-      <div className="p-3 border-t border-border space-y-1">
-        <Link href="/profile" className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-accent transition-colors">
-          <Avatar className="w-7 h-7">
-            <AvatarImage src={user.image ?? undefined} />
-            <AvatarFallback className="text-xs bg-gp-800">
-              {user.name?.[0]?.toUpperCase() ?? 'U'}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{user.name ?? 'User'}</p>
-            <p className="text-xs text-muted-foreground truncate">{user.email}</p>
-          </div>
-        </Link>
-        <div className="flex items-center justify-center gap-3 px-3 py-1">
-          <Link href="/privacy" className="text-[10px] text-muted-foreground hover:text-foreground transition-colors">Privacy</Link>
-          <span className="text-muted-foreground/40 text-[10px]">·</span>
-          <Link href="/terms" className="text-[10px] text-muted-foreground hover:text-foreground transition-colors">Terms</Link>
-        </div>
+      <Link
+        href="/profile"
+        className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-accent"
+      >
+        <Avatar className="h-9 w-9">
+          <AvatarImage src={user.image ?? undefined} alt="" />
+          <AvatarFallback className="bg-accent font-display font-bold">
+            {user.name?.[0]?.toUpperCase() ?? 'U'}
+          </AvatarFallback>
+        </Avatar>
+        <span className="min-w-0">
+          <span className="block truncate font-display font-semibold leading-tight">{user.name ?? 'User'}</span>
+          <span className="block truncate text-[0.8125rem] text-muted-foreground">{user.email}</span>
+        </span>
+      </Link>
+      <div className="mt-2 flex gap-4 px-2.5 text-[0.8125rem] text-muted-foreground">
+        <Link href="/privacy" className="hover:text-foreground hover:underline">Privacy</Link>
+        <Link href="/terms" className="hover:text-foreground hover:underline">Terms</Link>
       </div>
     </aside>
   );

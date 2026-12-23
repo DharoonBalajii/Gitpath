@@ -1,8 +1,14 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { CheckCircle2, XCircle, Loader2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowRight, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { ImportSteps } from '@/components/dashboard/ImportSteps';
+import { isImportOnPage, useImportsOnPage } from '@/components/dashboard/imports-on-page';
+import { Burst } from '@/components/motion/Burst';
+import { Button } from '@/components/ui/button';
+import { motionTokens, springs } from '@/lib/motion-tokens';
 
 export interface ActiveImport {
   id: string;
@@ -36,12 +42,6 @@ function stepIndex(imp: ActiveImport): number {
   return 0;
 }
 
-function stepLabel(imp: ActiveImport): string {
-  if (imp.courseStatus === 'GENERATING') return 'Creating a road map...';
-  if (imp.analysisStatus === 'ANALYZING' || imp.analysisStatus === 'ANALYZED') return 'Analyzing the files...';
-  return 'Project files are being fetched...';
-}
-
 function ElapsedTimer({ startedAt }: { startedAt: number }) {
   const [elapsed, setElapsed] = useState(Math.floor((Date.now() - startedAt) / 1000));
   useEffect(() => {
@@ -53,14 +53,16 @@ function ElapsedTimer({ startedAt }: { startedAt: number }) {
   }, [startedAt]);
   const m = Math.floor(elapsed / 60);
   const s = elapsed % 60;
-  return <span className="tabular-nums">{m > 0 ? `${m}m ${s}s` : `${s}s`}</span>;
+  // Counts every second, so screen readers shouldn't read it out
+  return <span role="timer" aria-live="off" className="tabular-nums">{m > 0 ? `${m}m ${s}s` : `${s}s`}</span>;
 }
-
-const STEP_NAMES = ['Fetching files', 'Analyzing code', 'Creating roadmap'];
 
 export function ImportProgressBanner() {
   const [imports, setImports] = useState<ActiveImport[]>([]);
+  const onPage = useImportsOnPage();
   const esRefs = useRef<Map<string, EventSource>>(new Map());
+  /** Reconnections waiting to happen, by import */
+  const retryRefs = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const router = useRouter();
 
   const upsertImport = useCallback((id: string, patch: Partial<ActiveImport>) => {
@@ -78,6 +80,8 @@ export function ImportProgressBanner() {
     (id: string, immediate = false) => {
       esRefs.current.get(id)?.close();
       esRefs.current.delete(id);
+      clearTimeout(retryRefs.current.get(id));
+      retryRefs.current.delete(id);
       if (immediate) {
         setImports((prev) => {
           const next = prev.filter((i) => i.id !== id);
@@ -114,6 +118,8 @@ export function ImportProgressBanner() {
           es.close();
           esRefs.current.delete(imp.id);
         }
+        // The page has already said so, and there's nothing left to follow
+        if (data.courseStatus === 'FAILED' && isImportOnPage(imp.id)) dismiss(imp.id, true);
       };
 
       es.onerror = () => {
@@ -123,13 +129,13 @@ export function ImportProgressBanner() {
         const MAX_RETRIES = 6;
         if (retries < MAX_RETRIES) {
           const delay = Math.min(3000 * (retries + 1), 15000);
-          setTimeout(() => subscribe(imp, retries + 1), delay);
+          retryRefs.current.set(imp.id, setTimeout(() => subscribe(imp, retries + 1), delay));
         } else {
           upsertImport(imp.id, { courseStatus: 'FAILED' });
         }
       };
     },
-    [upsertImport],
+    [dismiss, upsertImport],
   );
 
   // Restore persisted imports on mount
@@ -137,7 +143,7 @@ export function ImportProgressBanner() {
     const saved = loadImports();
     if (saved.length > 0) {
       setImports(saved);
-      saved.forEach(subscribe);
+      saved.forEach((imp) => subscribe(imp));
     }
   }, [subscribe]);
 
@@ -164,6 +170,7 @@ export function ImportProgressBanner() {
       // Always re-subscribe (closes old connection if any stale one lingered)
       const oldEs = esRefs.current.get(imp.id);
       if (oldEs) { oldEs.close(); esRefs.current.delete(imp.id); }
+      clearTimeout(retryRefs.current.get(imp.id));
       subscribe(imp);
     };
     window.addEventListener('gitpath:import-started', handler as EventListener);
@@ -171,99 +178,85 @@ export function ImportProgressBanner() {
       window.removeEventListener('gitpath:import-started', handler as EventListener);
   }, [subscribe]);
 
-  // Cleanup EventSources on unmount
+  // Close connections and drop pending retries on unmount
   useEffect(() => {
-    return () => { esRefs.current.forEach((es) => es.close()); };
+    const streams = esRefs.current;
+    const retries = retryRefs.current;
+    return () => {
+      streams.forEach((es) => es.close());
+      streams.clear();
+      retries.forEach((timer) => clearTimeout(timer));
+      retries.clear();
+    };
   }, []);
 
-  if (imports.length === 0) return null;
-
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 w-80 pointer-events-none">
-      {imports.map((imp) => {
-        const done = imp.courseStatus === 'COMPLETED';
-        const failed = imp.courseStatus === 'FAILED';
-        const si = stepIndex(imp);
-        const sl = stepLabel(imp);
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col gap-3 sm:left-auto sm:right-6 sm:w-[22rem] lg:bottom-6"
+    >
+      <AnimatePresence initial={false}>
+        {imports.filter((imp) => !onPage.includes(imp.id)).map((imp) => {
+          const done = imp.courseStatus === 'COMPLETED';
+          const failed = imp.courseStatus === 'FAILED';
 
-        return (
-          <div
-            key={imp.id}
-            className="rounded-2xl gradient-border glass-card p-4 shadow-2xl pointer-events-auto animate-in slide-in-from-bottom-4 duration-300"
-          >
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {done ? (
-                  <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-emerald-500" />
-                ) : failed ? (
-                  <XCircle className="h-5 w-5 flex-shrink-0 text-destructive" />
-                ) : (
-                  <Loader2 className="h-5 w-5 flex-shrink-0 text-brand-violet animate-spin" />
-                )}
+          return (
+            <motion.div
+              key={imp.id}
+              layout="position"
+              initial={{ opacity: 0, y: motionTokens.distance.lg, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: motionTokens.distance.md, scale: 0.96 }}
+              transition={springs.gentle}
+              className="panel pointer-events-auto relative p-5 shadow-[0_24px_48px_-24px_hsl(var(--ink)/0.6)]"
+            >
+              {done && <Burst count={18} distance={130} />}
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{imp.name}</p>
-                  <p
-                    className={`text-xs mt-0.5 ${
-                      failed
-                        ? 'text-destructive'
-                        : done
-                        ? 'text-emerald-500'
-                        : 'text-muted-foreground'
-                    }`}
-                  >
-                    {done ? 'Course ready!' : failed ? 'Generation failed' : sl}
+                  <p className="display-sm">
+                    {done ? 'Your course is ready' : failed ? 'The course couldn’t be built' : 'Building your course'}
                   </p>
+                  <p className="mt-0.5 truncate font-mono text-sm text-muted-foreground">{imp.name}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => dismiss(imp.id, true)}
+                  className="-mr-1.5 -mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  aria-label={`Hide ${imp.name}`}
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                onClick={() => dismiss(imp.id, true)}
-                className="flex-shrink-0 p-1 rounded-md hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-                aria-label="Dismiss"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
 
-            {/* In-progress details */}
-            {!done && !failed && (
-              <>
-                {/* Step progress bar */}
-                <div className="mt-3 grid grid-cols-3 gap-1.5">
-                  {STEP_NAMES.map((name, i) => (
-                    <div
-                      key={name}
-                      className={`h-1.5 rounded-full transition-all duration-700 ${
-                        i <= si ? 'brand-gradient' : 'bg-border'
-                      }`}
-                    />
-                  ))}
-                </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                  <span>{STEP_NAMES[si]}</span>
-                  <ElapsedTimer startedAt={imp.startedAt} />
-                </div>
-                <p className="mt-1.5 text-[11px] text-muted-foreground/60">
-                  Typically 5–15 min · Browse freely, we&apos;ll notify you
-                </p>
-              </>
-            )}
+              {!done && !failed && (
+                <>
+                  <ImportSteps step={stepIndex(imp)} className="mt-5" />
+                  <p className="mt-4 flex justify-between gap-3 text-sm text-muted-foreground">
+                    Usually 5 to 15 minutes
+                    <ElapsedTimer startedAt={imp.startedAt} />
+                  </p>
+                </>
+              )}
 
-            {/* Success CTA */}
-            {done && imp.courseId && (
-              <button
-                onClick={() => {
-                  dismiss(imp.id, true);
-                  router.push(`/learn/${imp.courseId}`);
-                }}
-                className="mt-3 w-full rounded-xl brand-gradient text-white text-xs font-semibold py-2 hover:opacity-90 transition-opacity"
-              >
-                Start Learning →
-              </button>
-            )}
-          </div>
-        );
-      })}
+              {failed && (
+                <p className="mt-3 text-muted-foreground">Import the repo again from your dashboard to retry.</p>
+              )}
+
+              {done && imp.courseId && (
+                <Button
+                  className="mt-4 w-full"
+                  onClick={() => {
+                    dismiss(imp.id, true);
+                    router.push(`/learn/${imp.courseId}`);
+                  }}
+                >
+                  Start learning <ArrowRight />
+                </Button>
+              )}
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 }

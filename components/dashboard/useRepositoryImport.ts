@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useTransition, useCallback } from 'react';
+import { useState, useTransition, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { showImportOnPage } from './imports-on-page';
 
 export type ImportState = 'idle' | 'loading' | 'polling' | 'success' | 'error';
 
@@ -24,6 +25,22 @@ export function useRepositoryImport() {
   const [activeUrl, setActiveUrl] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
+  const mounted = useRef(false);
+  const stream = useRef<EventSource | null>(null);
+  const redirect = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopShowing = useRef<(() => void) | undefined>(undefined);
+
+  // Once you leave the page, ImportProgressBanner follows the import instead.
+  // Without this you'd be taken to the course from wherever you had got to.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      stream.current?.close();
+      clearTimeout(redirect.current);
+      stopShowing.current?.();
+    };
+  }, []);
 
   const importRepo = useCallback((url: string, turnstileToken?: string) => {
     const trimmed = url.trim();
@@ -64,6 +81,10 @@ export function useRepositoryImport() {
           return;
         }
 
+        // The page shows this one's progress itself for as long as you stay on it
+        stopShowing.current?.();
+        if (mounted.current) stopShowing.current = showImportOnPage(repoId);
+
         // Save to localStorage so the ImportProgressBanner can track across navigation
         const repoName = trimmed.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? trimmed;
         const importEntry = { id: repoId, name: repoName, startedAt: Date.now() };
@@ -75,11 +96,13 @@ export function useRepositoryImport() {
           }
           window.dispatchEvent(new CustomEvent('gitpath:import-started', { detail: importEntry }));
         } catch { /* localStorage unavailable */ }
+        if (!mounted.current) return;
 
         setState('polling');
         setProgress('Project files are being fetched...');
 
         const eventSource = new EventSource(`/api/repositories/${repoId}/status`);
+        stream.current = eventSource;
         eventSource.onmessage = (event: MessageEvent) => {
           const status = JSON.parse(event.data as string) as StatusEvent;
 
@@ -87,7 +110,7 @@ export function useRepositoryImport() {
             setProgress('Course ready!');
             setState('success');
             eventSource.close();
-            setTimeout(() => router.push(`/learn/${status.courseId}`), 800);
+            redirect.current = setTimeout(() => router.push(`/learn/${status.courseId}`), 800);
           } else if (status.courseStatus === 'FAILED') {
             setError('Course generation failed. Please try again.');
             setState('error');
@@ -105,6 +128,7 @@ export function useRepositoryImport() {
 
         eventSource.onerror = () => {
           eventSource.close();
+          stopShowing.current?.(); // The banner keeps trying to reconnect
           setError('Connection lost. Refresh to check status.');
           setState('error');
         };

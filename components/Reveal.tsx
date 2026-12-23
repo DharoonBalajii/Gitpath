@@ -16,7 +16,7 @@ interface RevealProps {
  * Fades + slides content into view as it enters the viewport.
  * Animation runs once. Respects prefers-reduced-motion via CSS.
  */
-export function Reveal({ children, className, delay = 0, y = 28 }: RevealProps) {
+export function Reveal({ children, className, delay = 0, y = 24 }: RevealProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
 

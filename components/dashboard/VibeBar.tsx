@@ -1,73 +1,49 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
-import { Zap } from 'lucide-react';
 import { normaliseVibe } from '@/lib/utils/xp';
+import { cn } from '@/lib/utils/cn';
 
 interface VibeBarProps {
   rawVibe: number;
 }
 
+const STAGES = [
+  { from: 0, name: 'Getting started' },
+  { from: 25, name: 'Warming up' },
+  { from: 50, name: 'Grooving' },
+  { from: 80, name: 'On fire' },
+];
+
+/** The vibe score as a short line with a stop for each stage. */
 export function VibeBar({ rawVibe }: VibeBarProps) {
   const pct = normaliseVibe(rawVibe);
-  const [displayed, setDisplayed] = useState(0);
-  const raf = useRef<number | null>(null);
-
-  useEffect(() => {
-    const start = performance.now();
-    const duration = 1200;
-    const animate = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      // ease-out-cubic
-      const ease = 1 - Math.pow(1 - t, 3);
-      setDisplayed(Math.round(ease * pct));
-      if (t < 1) raf.current = requestAnimationFrame(animate);
-    };
-    raf.current = requestAnimationFrame(animate);
-    return () => { if (raf.current != null) cancelAnimationFrame(raf.current); };
-  }, [pct]);
-
-  const level = pct >= 80 ? 'On fire' : pct >= 50 ? 'Grooving' : pct >= 25 ? 'Warming up' : 'Getting started';
-  const pulseColor = pct >= 80 ? 'bg-rose-500' : pct >= 50 ? 'bg-amber-500' : pct >= 25 ? 'bg-brand-violet' : 'bg-brand-indigo';
+  const stage = STAGES.findLastIndex((s) => pct >= s.from);
 
   return (
-    <div className="rounded-2xl gradient-border glass-card p-5">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-fuchsia-500 to-brand-violet shadow-lg">
-            <Zap className="h-4 w-4 text-white" />
-            {pct >= 50 && (
-              <span className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ${pulseColor} ring-2 ring-card animate-pulse`} />
-            )}
-          </div>
-          <div>
-            <p className="text-sm font-semibold">Vibe Coding</p>
-            <p className="text-xs text-muted-foreground">{level}</p>
-          </div>
-        </div>
-        <span className="text-2xl font-bold tabular-nums">{displayed}<span className="text-sm font-normal text-muted-foreground">%</span></span>
+    <div data-line="orchid" className="border-t-2 border-border pt-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="font-display text-lg font-bold">Vibe: {STAGES[stage]!.name.toLowerCase()}</h3>
+        <span className="text-sm text-muted-foreground">{rawVibe.toLocaleString('en-US')} pts</span>
       </div>
-
-      {/* bar */}
-      <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full ease-out"
-          style={{
-            transition: 'width 1200ms cubic-bezier(0,0,0.2,1)',
-            width: `${pct}%`,
-            background: pct >= 80
-              ? 'linear-gradient(90deg, #f43f5e, #fb923c)'
-              : pct >= 50
-              ? 'linear-gradient(90deg, #f59e0b, #f43f5e)'
-              : 'linear-gradient(90deg, #6366f1, #8b5cf6, #a855f7)',
-          }}
+      <div aria-hidden className="relative mt-4 h-5">
+        <span className="absolute inset-x-0 top-1.5 h-2 rounded-full bg-track" />
+        <span
+          className="grow-x absolute inset-x-0 top-1.5 h-2 rounded-full bg-line"
+          style={{ transform: `scaleX(${pct / 100})`, '--delay': '0.6s' } as React.CSSProperties}
         />
+        {STAGES.map((s, i) => (
+          <span key={s.name} className="absolute top-0 h-5 w-5" style={{ left: `calc(${s.from}% - ${s.from / 100} * 1.25rem)` }}>
+            <span
+              className={cn(
+                'block h-full w-full animate-pop rounded-full border-[5px]',
+                i <= stage ? 'border-line bg-line' : 'border-track bg-card',
+              )}
+              style={{ '--delay': `${0.7 + i * 0.12}s` } as React.CSSProperties}
+            />
+          </span>
+        ))}
       </div>
-
-      <div className="mt-2.5 flex justify-between text-[10px] text-muted-foreground">
-        <span>Answer quizzes &amp; complete lessons to grow your vibe</span>
-        <span>{rawVibe} pts</span>
-      </div>
+      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+        Goes up every time you answer a quiz or finish a lesson.
+      </p>
     </div>
   );
 }

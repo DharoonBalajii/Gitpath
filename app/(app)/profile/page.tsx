@@ -1,206 +1,216 @@
-import { auth, signOut } from '@/lib/auth';
-import { db } from '@/lib/db/client';
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Github, LogOut } from 'lucide-react';
+import { StatsCards } from '@/components/dashboard/StatsCards';
+import { ConceptLine } from '@/components/profile/ConceptLine';
+import { DeleteAccountSection } from '@/components/profile/DeleteAccountSection';
+import { Journey } from '@/components/profile/Journey';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Github, LogOut, CheckCircle2, Brain, BookMarked } from 'lucide-react';
-import { xpProgressInLevel } from '@/lib/utils/xp';
-import { DeleteAccountSection } from '@/components/profile/DeleteAccountSection';
+import { auth, signOut } from '@/lib/auth';
+import { db } from '@/lib/db/client';
+import { moduleLine } from '@/lib/line/colors';
+import { readableBy } from '@/lib/queries/repository-access';
 
-export const metadata = { title: 'Profile' };
+export const metadata: Metadata = { title: 'Profile' };
 
-const MASTERY_LABEL: Record<number, { label: string; color: string }> = {
-  1: { label: 'Introduced', color: 'border-sky-500/40 bg-sky-500/10 text-sky-400' },
-  2: { label: 'Practiced', color: 'border-amber-500/40 bg-amber-500/10 text-amber-400' },
-  3: { label: 'Mastered', color: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' },
-};
+const LESSONS_SHOWN = 20;
+/** Matches the notice period in /api/account/delete */
+const DELETION_GRACE_DAYS = 30;
+
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const fullDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function deletionDay(requestedAt: Date): string {
+  const due = new Date(requestedAt);
+  due.setDate(due.getDate() + DELETION_GRACE_DAYS);
+  return fullDay.format(due);
+}
 
 export default async function ProfilePage() {
   const session = await auth();
   if (!session?.user?.id) return null;
+  const userId = session.user.id;
+  const finished = { userId, completedAt: { not: null } };
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-    select: {
-      name: true, email: true, image: true, githubUsername: true,
-      xp: true, level: true, streak: true, createdAt: true,
-      deletionRequestedAt: true,
-      conceptMastery: {
-        where: { level: { gte: 1 } },
-        orderBy: { level: 'desc' },
-        select: { conceptSlug: true, level: true, lastSeenAt: true },
-      },
-    },
-  });
-  if (!user) return null;
-
-  // Completed lessons with course context
-  const completedProgress = await db.userProgress.findMany({
-    where: { userId: session.user.id, completedAt: { not: null } },
-    orderBy: { completedAt: 'desc' },
-    take: 20,
-    include: {
-      lesson: {
-        select: {
-          title: true,
-          xpReward: true,
-          module: { select: { title: true, course: { select: { title: true } } } },
+  const [user, finishedCount, latest] = await Promise.all([
+    db.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true, email: true, image: true, githubUsername: true, xp: true, level: true,
+        createdAt: true, deletionRequestedAt: true,
+        conceptMastery: {
+          where: { level: { gte: 1 } },
+          orderBy: [{ level: 'desc' }, { lastSeenAt: 'desc' }],
+          select: { conceptSlug: true, level: true },
         },
       },
-    },
-  });
+    }),
+    db.userProgress.count({ where: finished }),
+    db.userProgress.findMany({
+      where: { ...finished, lesson: { module: { course: { repository: readableBy(userId) } } } },
+      orderBy: { completedAt: 'desc' },
+      take: LESSONS_SHOWN,
+      select: {
+        id: true,
+        xpEarned: true,
+        completedAt: true,
+        lesson: {
+          select: {
+            id: true,
+            title: true,
+            module: {
+              select: {
+                id: true,
+                title: true,
+                course: {
+                  select: {
+                    id: true,
+                    title: true,
+                    // Only to work out the module's colour, so it matches the course map
+                    modules: { where: { lessons: { some: {} } }, orderBy: { order: 'asc' }, select: { id: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+  if (!user) return null;
 
-  const { current, needed, pct } = xpProgressInLevel(user.xp, user.level);
-  const mastered = user.conceptMastery.filter((c) => c.level === 3);
-  const practiced = user.conceptMastery.filter((c) => c.level === 2);
-  const introduced = user.conceptMastery.filter((c) => c.level === 1);
+  const stops = latest.flatMap(({ id, xpEarned, completedAt, lesson }) => {
+    if (!lesson || !completedAt) return [];
+    const { course } = lesson.module;
+    return [
+      {
+        id,
+        title: lesson.title,
+        href: `/learn/${course.id}/lesson/${lesson.id}`,
+        course: course.title,
+        module: lesson.module.title,
+        line: moduleLine(course.modules.findIndex((m) => m.id === lesson.module.id)),
+        xp: xpEarned,
+        date: day.format(completedAt),
+      },
+    ];
+  });
+  const concepts = user.conceptMastery;
+  const mastered = concepts.filter((c) => c.level >= 3).length;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      <div>
-        <h1 className="mb-1 text-2xl font-bold">Profile</h1>
-        <p className="text-sm text-muted-foreground">Your account, learning stats, and mastered concepts</p>
-      </div>
-
-      {/* Identity card */}
-      <div className="rounded-2xl gradient-border glass-card p-6">
-        <div className="flex items-center gap-4">
-          <Avatar className="h-16 w-16">
-            <AvatarImage src={user.image ?? undefined} />
-            <AvatarFallback className="bg-muted text-lg">{user.name?.[0]?.toUpperCase() ?? 'U'}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold">{user.name ?? 'User'}</p>
-            <p className="truncate text-sm text-muted-foreground">{user.email}</p>
+    <div className="grid grid-cols-1 gap-x-8 gap-y-10 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:gap-y-0">
+      {/* You're the latest stop on your own line */}
+      <header className="flex items-center gap-5 lg:gap-6">
+        <Avatar className="h-16 w-16 border-[6px] border-primary bg-primary lg:h-20 lg:w-20">
+          <AvatarImage src={user.image ?? undefined} alt="" className="rounded-full" />
+          <AvatarFallback className="bg-card font-display text-2xl font-extrabold lg:text-3xl">
+            {user.name?.[0]?.toUpperCase() ?? 'U'}
+          </AvatarFallback>
+        </Avatar>
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-[2.25rem] font-extrabold leading-tight tracking-tight sm:text-[2.75rem]">
+            {user.name ?? 'Your profile'}
+          </h1>
+          <p className="flex flex-wrap gap-x-4 text-muted-foreground">
+            <span className="truncate">{user.email}</span>
             {user.githubUsername && (
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Github className="h-3.5 w-3.5" /> @{user.githubUsername}
+              <a
+                href={`https://github.com/${user.githubUsername}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+              >
+                <Github aria-hidden className="h-4 w-4" /> {user.githubUsername}
+              </a>
+            )}
+          </p>
+        </div>
+      </header>
+
+      <aside aria-label="Stats and concepts" className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <section aria-label="Your progress" className="panel p-6">
+          <StatsCards
+            xp={user.xp}
+            level={user.level}
+            totals={[
+              { value: finishedCount, label: finishedCount === 1 ? 'lesson' : 'lessons' },
+              { value: concepts.length, label: concepts.length === 1 ? 'concept' : 'concepts' },
+              { value: mastered, label: 'mastered' },
+            ]}
+          />
+        </section>
+
+        <section aria-labelledby="concepts-title" className="panel p-6">
+          <h2 id="concepts-title" className="font-display text-2xl font-bold">
+            Concepts
+          </h2>
+          <p className="mt-1.5 leading-relaxed text-muted-foreground">
+            {concepts.length > 0
+              ? 'Each right quiz answer moves a concept one stop along.'
+              : 'Concepts you meet in lessons show up here, and each right quiz answer moves one along.'}
+          </p>
+          {concepts.length > 0 && (
+            <ul className="-mx-3 mt-3 max-h-[32rem] space-y-1 overflow-y-auto">
+              {concepts.map((concept, i) => (
+                <li key={concept.conceptSlug}>
+                  <ConceptLine
+                    slug={concept.conceptSlug}
+                    level={concept.level}
+                    delay={0.4 + Math.min(i, 8) * 0.08}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </aside>
+
+      <div>
+        <section aria-labelledby="journey-title">
+          <div data-line={stops[0]?.line ?? 'yellow'} className="relative lg:pl-[6.5rem] lg:pt-8">
+            {/* Joins the avatar to the first stop */}
+            <span
+              aria-hidden
+              className="grow-y absolute inset-y-0 left-[35px] hidden w-2.5 bg-line lg:block"
+              style={{ '--draw-time': '0.25s' } as React.CSSProperties}
+            />
+            <h2 id="journey-title" className="font-display text-2xl font-bold">
+              Your line so far
+            </h2>
+            {stops.length === 0 && (
+              <p className="mt-2 leading-relaxed text-muted-foreground">
+                Every lesson you finish becomes a stop here.{' '}
+                <Link href="/dashboard" className="font-semibold text-foreground underline decoration-primary decoration-2 underline-offset-4">
+                  Find one to start
+                </Link>
               </p>
             )}
           </div>
-          <div className="flex-shrink-0 text-right">
-            <p className="text-2xl font-bold">{user.xp.toLocaleString()} XP</p>
-            <p className="text-sm text-muted-foreground">Level {user.level}</p>
+          <div className="pt-3 lg:pt-0">
+            <Journey stops={stops} earlier={finishedCount - stops.length} joined={fullDay.format(user.createdAt)} />
           </div>
-        </div>
+        </section>
 
-        {/* Level progress */}
-        <div className="mt-5 space-y-1.5">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Level {user.level} → {user.level + 1}</span>
-            <span>{current} / {needed} XP</span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full accent-gradient-bg transition-all duration-700" style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            { label: 'Streak', value: `${user.streak}d` },
-            { label: 'Concepts', value: String(user.conceptMastery.length) },
-            { label: 'Mastered', value: String(mastered.length) },
-            { label: 'Member since', value: new Date(user.createdAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) },
-          ].map((f) => (
-            <div key={f.label} className="rounded-xl border border-border bg-background/40 p-3">
-              <div className="text-lg font-bold">{f.value}</div>
-              <div className="text-xs text-muted-foreground">{f.label}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Concepts I've Mastered */}
-      {user.conceptMastery.length > 0 && (
-        <div className="rounded-2xl gradient-border glass-card p-6">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
-            <Brain className="h-5 w-5 text-brand-violet" /> Concepts I&apos;ve Mastered
+        <section aria-labelledby="account-title" className="mt-14 border-t-2 border-border pt-10">
+          <h2 id="account-title" className="font-display text-2xl font-bold">
+            Account
           </h2>
-
-          {mastered.length > 0 && (
-            <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-emerald-500">Mastered</p>
-              <div className="flex flex-wrap gap-2">
-                {mastered.map((c) => (
-                  <span key={c.conceptSlug} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" /> {c.conceptSlug.replace(/-/g, ' ')}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {practiced.length > 0 && (
-            <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-amber-500">Practiced</p>
-              <div className="flex flex-wrap gap-2">
-                {practiced.map((c) => (
-                  <span key={c.conceptSlug} className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-400">
-                    {c.conceptSlug.replace(/-/g, ' ')}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {introduced.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-sky-500">Introduced</p>
-              <div className="flex flex-wrap gap-2">
-                {introduced.map((c) => (
-                  <span key={c.conceptSlug} className="rounded-full border border-sky-500/40 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-400">
-                    {c.conceptSlug.replace(/-/g, ' ')}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Completed Lessons */}
-      {completedProgress.length > 0 && (
-        <div className="rounded-2xl gradient-border glass-card p-6">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
-            <BookMarked className="h-5 w-5 text-brand-cyan" /> Completed Lessons
-          </h2>
-          <div className="space-y-2">
-            {completedProgress.map((p) => {
-              if (!p.lesson) return null;
-              return (
-                <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-background/40 px-4 py-3">
-                  <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-emerald-500" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{p.lesson.title}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {p.lesson.module?.course?.title} · {p.lesson.module?.title}
-                    </p>
-                  </div>
-                  <span className="flex-shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-500">
-                    +{p.xpEarned} XP
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Account actions */}
-      <div className="flex flex-wrap gap-3">
-        <form
-          action={async () => {
-            'use server';
-            await signOut({ redirectTo: '/' });
-          }}
-        >
-          <Button type="submit" variant="outline" className="border-border">
-            <LogOut className="mr-2 h-4 w-4" /> Sign out
-          </Button>
-        </form>
+          <form
+            className="mt-4"
+            action={async () => {
+              'use server';
+              await signOut({ redirectTo: '/' });
+            }}
+          >
+            <Button type="submit" variant="outline">
+              <LogOut /> Sign out
+            </Button>
+          </form>
+          <DeleteAccountSection deletesOn={user.deletionRequestedAt ? deletionDay(user.deletionRequestedAt) : null} />
+        </section>
       </div>
-
-      {/* Danger zone */}
-      <DeleteAccountSection deletionRequestedAt={user.deletionRequestedAt} />
     </div>
   );
 }
