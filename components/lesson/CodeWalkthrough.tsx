@@ -1,77 +1,112 @@
 'use client';
 
 import { useState } from 'react';
-import { Layers, Footprints, ArrowLeft, ArrowRight, FileCode2 } from 'lucide-react';
-import { CodeBlock } from './CodeBlock';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight, Footprints, Layers } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Segmented } from '@/components/ui/segmented';
+import { motionTokens } from '@/lib/motion-tokens';
 import type { CodeSnippet } from '@/lib/types/index';
+import { splitFilename } from '@/lib/utils/code';
+import { CodeBlock } from './CodeBlock';
+import { InlineCode } from './InlineCode';
+import { StepStops } from './StepStops';
 
-/** Two ways to read the code: all-at-once (Stacked) or guided one-step-at-a-time (Stepped). */
+const MODES = [
+  { value: 'stacked', label: 'All at once', icon: Layers },
+  { value: 'stepped', label: 'Step by step', icon: Footprints },
+] as const;
+
+/** Two ways to read the code: everything on the page, or one step at a time. */
 export function CodeWalkthrough({ snippets }: { snippets: CodeSnippet[] }) {
-  const [mode, setMode] = useState<'stacked' | 'stepped'>('stacked');
-  const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<(typeof MODES)[number]['value']>('stacked');
 
   if (snippets.length === 0) return null;
-  const cur = snippets[Math.min(step, snippets.length - 1)]!;
+  // With a single snippet there's nothing to step through
+  if (snippets.length === 1) return <Snippet snippet={snippets[0]!} />;
 
   return (
     <div>
-      <div className="mb-3 flex justify-end">
-        <div className="inline-flex rounded-lg border border-border bg-muted/50 p-1">
-          {([['stacked', 'Stacked', Layers], ['stepped', 'Stepped', Footprints]] as const).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              onClick={() => setMode(id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                mode === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" /> {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
+      <Segmented label="How to read the code" options={MODES} value={mode} onChange={setMode} className="mb-6" />
       {mode === 'stacked' ? (
-        <div className="space-y-6">
-          {snippets.map((snip, i) => (
-            <div key={i} className="space-y-3">
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <FileCode2 className="h-4 w-4 text-brand-cyan" /> {snip.explanation}
-              </p>
-              <CodeBlock code={snip.code} language={snip.language} filename={snip.filename} highlight={snip.highlight} />
-            </div>
+        <div className="animate-rise space-y-10">
+          {snippets.map((snippet, i) => (
+            <Snippet key={i} snippet={snippet} />
           ))}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">Step {step + 1} of {snippets.length}</span>
-            <div className="flex gap-1.5">
-              {snippets.map((_, i) => (
-                <span key={i} className={`h-1.5 w-6 rounded-full ${i === step ? 'accent-gradient-bg' : 'bg-muted'}`} />
-              ))}
-            </div>
-          </div>
-          <div className="rounded-xl border border-brand-violet/30 bg-brand-violet/5 p-4 text-sm">{cur.explanation}</div>
-          <CodeBlock code={cur.code} language={cur.language} filename={cur.filename} highlight={cur.highlight} />
-          <div className="flex justify-between">
-            <button
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
-              disabled={step === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-40"
-            >
-              <ArrowLeft className="h-4 w-4" /> Prev
-            </button>
-            <button
-              onClick={() => setStep((s) => Math.min(snippets.length - 1, s + 1))}
-              disabled={step >= snippets.length - 1}
-              className="inline-flex items-center gap-1.5 rounded-lg accent-gradient-bg px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-40"
-            >
-              Next <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <Stepper snippets={snippets} />
       )}
     </div>
   );
 }
+
+function Snippet({ snippet }: { snippet: CodeSnippet }) {
+  const { path, line } = splitFilename(snippet.filename);
+  return (
+    <div>
+      {snippet.explanation && (
+        <p className="mb-4 text-[1.0625rem] leading-[1.75]">
+          <InlineCode>{snippet.explanation}</InlineCode>
+        </p>
+      )}
+      <CodeBlock
+        code={snippet.code}
+        language={snippet.language}
+        filename={path}
+        firstLine={line}
+        highlight={snippet.highlight}
+      />
+    </div>
+  );
+}
+
+function Stepper({ snippets }: { snippets: CodeSnippet[] }) {
+  const [step, setStep] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const current = snippets[step]!;
+  const last = snippets.length - 1;
+
+  const go = (to: number) => {
+    setDirection(to > step ? 1 : -1);
+    setStep(Math.min(last, Math.max(0, to)));
+  };
+
+  return (
+    <div className="animate-rise">
+      <StepStops count={snippets.length} current={step} onPick={go} className="mb-5" />
+
+      <div className="overflow-hidden">
+        <AnimatePresence mode="wait" initial={false} custom={direction}>
+          <motion.div
+            key={step}
+            custom={direction}
+            variants={slide}
+            initial="enter"
+            animate="here"
+            exit="leave"
+            transition={{ duration: motionTokens.duration.normal, ease: motionTokens.easing.out }}
+          >
+            <Snippet snippet={current} />
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      <div className="mt-6 flex justify-between">
+        <Button variant="outline" onClick={() => go(step - 1)} disabled={step === 0}>
+          <ArrowLeft /> Back
+        </Button>
+        <Button variant="outline" onClick={() => go(step + 1)} disabled={step === last}>
+          Next step <ArrowRight />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Moves in from the side you're heading towards. */
+const slide = {
+  enter: (direction: number) => ({ opacity: 0, x: direction * motionTokens.distance.lg }),
+  here: { opacity: 1, x: 0 },
+  leave: (direction: number) => ({ opacity: 0, x: -direction * motionTokens.distance.lg }),
+};

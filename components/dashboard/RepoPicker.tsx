@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { GitBranch, Loader2, Lock, Search, Star, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, GitBranch, Loader2, Lock, Search, Star } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils/cn';
+import { ImportSteps, importStep } from './ImportSteps';
 import { useRepositoryImport } from './useRepositoryImport';
 
 interface Repo {
@@ -19,6 +21,7 @@ interface Repo {
 
 type LoadState = 'loading' | 'ready' | 'no-token' | 'error';
 
+/** The signed-in person's own GitHub repositories, one click from a course. */
 export function RepoPicker() {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
@@ -51,92 +54,118 @@ export function RepoPicker() {
 
   if (loadState === 'loading') {
     return (
-      <div className="rounded-2xl gradient-border glass-card p-10 flex items-center justify-center gap-2 text-muted-foreground">
-        <Loader2 className="w-4 h-4 animate-spin" /> Loading your repositories…
+      <div role="status" aria-label="Loading your repositories" className="space-y-3">
+        <div className="skeleton h-5 w-52" />
+        <div className="skeleton h-14" />
+        <div className="skeleton h-14" />
       </div>
     );
   }
 
   if (loadState === 'no-token') {
     return (
-      <div className="rounded-2xl gradient-border glass-card p-6">
-        <h2 className="font-semibold text-lg mb-1">Connect your repositories</h2>
-        <p className="text-muted-foreground text-sm">
-          Add a GitHub <span className="font-mono text-xs">GITHUB_TOKEN</span> to{' '}
-          <span className="font-mono text-xs">.env.local</span> to list your repositories here.
-          Create one at{' '}
-          <a
-            href="https://github.com/settings/tokens?type=beta"
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-4 text-brand-cyan"
-          >
-            github.com/settings/tokens
-          </a>{' '}
-          (read-only access to repositories). For now, you can paste a repo URL below.
-        </p>
-      </div>
+      <p className="leading-relaxed text-muted-foreground">
+        To list your own repositories here, add a read-only <Code>GITHUB_TOKEN</Code> to <Code>.env.local</Code>. You
+        can create one in your{' '}
+        <a
+          href="https://github.com/settings/tokens?type=beta"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4"
+        >
+          GitHub token settings
+        </a>
+        .
+      </p>
     );
   }
 
   if (loadState === 'error') {
     return (
-      <div className="rounded-2xl gradient-border glass-card p-6 flex items-center gap-2 text-sm text-destructive">
-        <AlertCircle className="w-4 h-4" /> {loadError}
-      </div>
+      <p role="alert" className="flex items-center gap-2 font-medium text-destructive">
+        <AlertCircle className="h-5 w-5 shrink-0" /> {loadError}
+      </p>
     );
   }
 
   return (
-    <div className="rounded-2xl gradient-border glass-card p-6">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="font-semibold text-lg">Your repositories</h2>
-          <p className="text-muted-foreground text-sm">Pick one to generate a course</p>
-        </div>
-        <div className="relative w-48">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" className="pl-9 text-sm h-9" />
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="display-sm">Or pick one of yours</h3>
+        <div className="relative w-full sm:w-56">
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search your repositories"
+            placeholder="Search"
+            className="h-10 pl-10"
+          />
         </div>
       </div>
 
-      {(state === 'polling' || state === 'loading' || state === 'error') && (
-        <div className={`mb-3 flex items-center gap-2 text-sm ${state === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {state === 'error' ? <AlertCircle className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>{state === 'error' ? error : progress}</span>
-        </div>
-      )}
-
-      <div className="max-h-96 overflow-y-auto -mr-2 pr-2 space-y-2">
-        {filtered.length === 0 && (
-          <p className="text-muted-foreground text-sm py-8 text-center">No repositories match “{query}”.</p>
+      <div aria-live="polite">
+        {(state === 'polling' || state === 'loading') && <ImportSteps step={importStep(progress)} className="pt-6" />}
+        {state === 'error' && (
+          <p className="flex items-center gap-2 pt-4 font-medium text-destructive">
+            <AlertCircle className="h-5 w-5 shrink-0" /> {error}
+          </p>
         )}
+      </div>
+
+      {filtered.length === 0 && (
+        <p className="py-8 text-center text-muted-foreground">
+          {query ? `No repositories match “${query}”.` : 'You don’t have any repositories on GitHub yet.'}
+        </p>
+      )}
+      <ul className="-mr-2 mt-4 max-h-96 space-y-1 overflow-y-auto pr-2">
         {filtered.map((repo) => {
           const isActive = activeUrl === repo.url;
+          const Icon = repo.isPrivate ? Lock : GitBranch;
           return (
-            <button
-              key={repo.id}
-              onClick={() => importRepo(repo.url)}
-              disabled={busy}
-              className="w-full text-left flex items-center gap-3 p-3 rounded-xl border border-border bg-accent/40 hover:bg-accent hover:border-brand-violet/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
-                {repo.isPrivate ? <Lock className="w-4 h-4 text-amber-400" /> : <GitBranch className="w-4 h-4 text-brand-cyan" />}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{repo.fullName}</p>
-                {repo.description && <p className="text-xs text-muted-foreground truncate">{repo.description}</p>}
-              </div>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground flex-shrink-0">
-                {repo.language && <span>{repo.language}</span>}
-                {repo.stars > 0 && <span className="flex items-center gap-1"><Star className="w-3 h-3" /> {repo.stars}</span>}
-              </div>
-              {isActive && state === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-              {isActive && (state === 'polling' || state === 'loading') && <Loader2 className="w-4 h-4 animate-spin text-brand-violet" />}
-            </button>
+            <li key={repo.id}>
+              <button
+                type="button"
+                onClick={() => importRepo(repo.url)}
+                disabled={busy}
+                className="group flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Icon className="h-5 w-5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-display font-semibold">{repo.fullName}</span>
+                  {repo.description && (
+                    <span className="block truncate text-sm text-muted-foreground">{repo.description}</span>
+                  )}
+                </span>
+                <span className="hidden shrink-0 items-center gap-3 text-sm text-muted-foreground sm:flex">
+                  {repo.language}
+                  {repo.stars > 0 && (
+                    <span className="flex items-center gap-1">
+                      <Star className="h-3.5 w-3.5" /> {repo.stars.toLocaleString('en-US')}
+                    </span>
+                  )}
+                </span>
+                {isActive && state === 'success' ? (
+                  <Check className="h-5 w-5 shrink-0" strokeWidth={3} />
+                ) : isActive && busy ? (
+                  <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
+                ) : (
+                  <ArrowRight
+                    className={cn(
+                      'h-5 w-5 shrink-0 -translate-x-2 opacity-0 transition duration-300 ease-out',
+                      !busy && 'group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100',
+                    )}
+                  />
+                )}
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
+}
+
+function Code({ children }: { children: React.ReactNode }) {
+  return <code className="rounded-md bg-accent px-1.5 py-0.5 font-mono text-[0.875em] text-foreground">{children}</code>;
 }

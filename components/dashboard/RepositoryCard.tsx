@@ -1,97 +1,90 @@
 import Link from 'next/link';
-import { GitBranch, Clock, CheckCircle2, Loader2, AlertCircle, BookOpen, Trophy } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
+import { AlertCircle, ArrowRight, Check, Clock } from 'lucide-react';
+import { CourseStrip } from '@/components/line/CourseStrip';
+import type { LineColor } from '@/lib/line/colors';
+import type { MyRepository } from '@/lib/queries/my-repositories';
 import { cn } from '@/lib/utils/cn';
+import { countLessons } from '@/lib/utils/count-lessons';
 
 interface RepositoryCardProps {
-  repository: {
-    id: string;
-    fullName: string;
-    description: string | null;
-    language: string | null;
-    stars: number;
-    courses: Array<{
-      id: string;
-      title: string;
-      generationStatus: string;
-      isPublished: boolean;
-      totalLessons: number;
-      enrollments: Array<{ progressPct: number }>;
-    }>;
-  };
+  repository: MyRepository;
+  /** Colour it picks up on hover */
+  line: LineColor;
 }
 
-const statusConfig = {
-  PENDING: { icon: Clock, label: 'Queued', color: 'text-muted-foreground' },
-  GENERATING: { icon: Loader2, label: 'Generating...', color: 'text-blue-400', animate: true },
-  COMPLETED: { icon: CheckCircle2, label: 'Ready', color: 'text-emerald-400' },
-  FAILED: { icon: AlertCircle, label: 'Failed', color: 'text-destructive' },
-  PARTIAL: { icon: Clock, label: 'Partial', color: 'text-orange-400' },
-};
+export function RepositoryCard({ repository, line }: RepositoryCardProps) {
+  const { course, fullName, description, language } = repository;
+  const [owner, name] = fullName.split('/');
 
-export function RepositoryCard({ repository }: RepositoryCardProps) {
-  const course = repository.courses[0];
-  const genStatus = (course?.generationStatus ?? 'PENDING') as keyof typeof statusConfig;
-  const StatusConfig = statusConfig[genStatus] ?? statusConfig.PENDING;
-  const StatusIcon = StatusConfig.icon;
-  const progressPct = course?.enrollments[0]?.progressPct ?? 0;
-  const isReady = course?.isPublished && genStatus === 'COMPLETED';
-
-  const card = (
-    <div
-      className={cn(
-        'border border-border rounded-xl p-5 bg-card transition-all duration-200 group',
-        isReady && 'hover:border-g2c-700 cursor-pointer',
-      )}
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <GitBranch className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-          <span className="font-mono text-sm font-medium truncate">{repository.fullName}</span>
-        </div>
-        {repository.language && (
-          <Badge variant="outline" className="text-xs flex-shrink-0">{repository.language}</Badge>
+  const body = (
+    <>
+      <p className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        <span className="truncate font-mono">{owner}</span>
+        {language && <span className="shrink-0">{language}</span>}
+      </p>
+      <h3 className="display-sm mt-1 flex items-center justify-between gap-3">
+        <span className="truncate">{name ?? fullName}</span>
+        {course?.ready && (
+          <ArrowRight className="h-5 w-5 shrink-0 -translate-x-2 text-line opacity-0 transition duration-300 ease-out group-hover:translate-x-0 group-hover:opacity-100" />
         )}
+      </h3>
+      {description && <p className="mt-2 line-clamp-2 leading-relaxed text-muted-foreground">{description}</p>}
+      <div className="mt-auto pt-6">
+        <CourseStatus course={course} />
       </div>
-
-      {repository.description && (
-        <p className="text-muted-foreground text-xs mb-3 line-clamp-2 leading-relaxed">
-          {repository.description}
-        </p>
-      )}
-
-      {/* Status */}
-      <div className={cn('flex items-center gap-1.5 text-xs mb-3', StatusConfig.color)}>
-        <StatusIcon className={cn('w-3.5 h-3.5', (StatusConfig as { animate?: boolean }).animate && 'animate-spin')} />
-        <span>{StatusConfig.label}</span>
-      </div>
-
-      {/* Course info */}
-      {course && isReady && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <BookOpen className="w-3 h-3" />
-              {course.totalLessons} lessons
-            </span>
-            {progressPct > 0 && (
-              <span className="flex items-center gap-1">
-                <Trophy className="w-3 h-3 text-xp" />
-                {Math.round(progressPct)}%
-              </span>
-            )}
-          </div>
-          {progressPct > 0 && <Progress value={progressPct} className="h-1" />}
-        </div>
-      )}
-    </div>
+    </>
   );
 
-  if (isReady && course) {
-    return <Link href={`/learn/${course.id}`}>{card}</Link>;
+  const box = 'flex h-full flex-col p-5';
+  if (!course?.ready) return <div className={cn('panel', box)}>{body}</div>;
+  return (
+    <Link href={`/learn/${course.id}`} data-line={line} className={cn('panel-link group', box)}>
+      {body}
+    </Link>
+  );
+}
+
+function CourseStatus({ course }: { course: MyRepository['course'] }) {
+  if (course?.ready) {
+    const { done, total, next } = course.progress;
+    return (
+      <>
+        <CourseStrip modules={course.modules} nextId={next?.lesson.id} />
+        <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+          {next ? (
+            done === 0 ? countLessons(total) : `${done} of ${countLessons(total)} done`
+          ) : (
+            <>
+              <Check className="h-4 w-4 text-foreground" strokeWidth={3} /> {total === 1 ? 'Lesson done' : `All ${total} lessons done`}
+            </>
+          )}
+        </p>
+      </>
+    );
   }
 
-  return card;
+  if (course?.status === 'GENERATING') {
+    return (
+      <>
+        <span aria-hidden data-line="green" className="relative block h-1.5 overflow-hidden rounded-full bg-track">
+          <span className="absolute inset-y-0 left-0 w-1/3 animate-shuttle rounded-full bg-line" />
+        </span>
+        <p className="mt-3 text-sm text-muted-foreground">Planning the lessons</p>
+      </>
+    );
+  }
+
+  if (course?.status === 'FAILED') {
+    return (
+      <p className="flex items-start gap-1.5 text-sm font-medium text-destructive">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> The course couldn&rsquo;t be built. Import it again to retry.
+      </p>
+    );
+  }
+
+  return (
+    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+      <Clock className="h-4 w-4" /> {course?.status === 'PARTIAL' ? 'Only partly built' : 'Waiting to start'}
+    </p>
+  );
 }

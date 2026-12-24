@@ -1,9 +1,10 @@
 // Core domain types for Gitpath
 // These mirror the Prisma schema but are used in application logic
 
+import type { QuizType } from '@prisma/client';
+
 export type Difficulty = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'EXPERT';
 export type ProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED';
-export type QuizType = 'MULTIPLE_CHOICE' | 'CODE_COMPLETION' | 'DEBUGGING' | 'ARCHITECTURE' | 'FREE_RESPONSE';
 export type GenerationStatus = 'PENDING' | 'GENERATING' | 'COMPLETED' | 'FAILED' | 'PARTIAL';
 export type CloneStatus = 'PENDING' | 'CLONING' | 'CLONED' | 'FAILED';
 export type AnalysisStatus = 'PENDING' | 'ANALYZING' | 'ANALYZED' | 'FAILED';
@@ -120,38 +121,6 @@ export interface TableRelationship {
 
 // ─── AI Generation Types ──────────────────────────────────────────────────────
 
-export interface CourseGenerationInput {
-  repositoryId: string;
-  graph: RepositoryGraph;
-  repoMetadata: {
-    owner: string;
-    name: string;
-    description: string | null;
-    language: string | null;
-    stars: number;
-  };
-}
-
-export interface GeneratedCourse {
-  title: string;
-  description: string;
-  difficulty: Difficulty;
-  estimatedHours: number;
-  prerequisites: string[];     // concept slugs
-  learningGoals: string[];
-  tags: string[];
-  modules: GeneratedModule[];
-}
-
-export interface GeneratedModule {
-  order: number;
-  title: string;
-  description: string;
-  conceptSlug: string;
-  prerequisites: string[];
-  lessons: GeneratedLesson[];
-}
-
 export interface GeneratedLesson {
   order: number;
   title: string;
@@ -198,33 +167,6 @@ export interface GeneratedQuiz {
   codeContext?: string;
   difficulty: Difficulty;
   xpReward: number;
-}
-
-// ─── Queue Job Payloads ───────────────────────────────────────────────────────
-
-export interface CloneJobPayload {
-  repositoryId: string;
-  githubUrl: string;
-  userId: string;
-}
-
-export interface AnalysisJobPayload {
-  repositoryId: string;
-  clonePath: string;
-}
-
-export interface CourseGenerationJobPayload {
-  repositoryId: string;
-  aiJobId: string;
-  priority: number;
-}
-
-export interface LessonGenerationJobPayload {
-  lessonId: string;
-  moduleId: string;
-  courseId: string;
-  repositoryId: string;
-  aiJobId: string;
 }
 
 // ─── API Response Types ───────────────────────────────────────────────────────

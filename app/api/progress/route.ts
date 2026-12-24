@@ -3,7 +3,9 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import type { APIResponse, UserDashboard } from '@/lib/types/index';
+import { currentStreak } from '@/lib/utils/streak';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,10 +20,10 @@ export async function GET() {
   const [user, enrollments, badges, conceptMastery, recentProgress] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, image: true, xp: true, level: true, streak: true },
+      select: { id: true, name: true, image: true, xp: true, level: true, streak: true, lastActiveAt: true },
     }),
     db.enrollment.findMany({
-      where: { userId },
+      where: { userId, course: { repository: readableBy(userId) } },
       orderBy: { lastAccessAt: 'desc' },
       take: 10,
       include: {
@@ -54,7 +56,7 @@ export async function GET() {
       include: { concept: { select: { name: true, category: true } } },
     }),
     db.userProgress.findMany({
-      where: { userId, status: 'COMPLETED' },
+      where: { userId, status: 'COMPLETED', lesson: { module: { course: { repository: readableBy(userId) } } } },
       orderBy: { completedAt: 'desc' },
       take: 10,
       select: { completedAt: true, xpEarned: true, lesson: { select: { title: true } } },
@@ -70,7 +72,7 @@ export async function GET() {
     totalXP: user.xp,
     totalReposLearned: enrollments.filter((e) => e.completedAt !== null).length,
     avgQuizScore: 0, // computed separately if needed
-    currentStreak: user.streak,
+    currentStreak: currentStreak(user),
     longestStreak: user.streak,
   };
 

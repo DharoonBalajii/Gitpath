@@ -16,9 +16,6 @@ export const metadata: Metadata = {
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    // Full-height column, dark muted background to differentiate from main app
-    <div className="min-h-screen bg-muted/40 text-foreground antialiased">
-      {children}
-    </div>
+    <div className="min-h-screen">{children}</div>
   );
 }

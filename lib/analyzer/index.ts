@@ -1,5 +1,5 @@
 // Repository Static Analyzer
-// Builds a complete RepositoryGraph from a local clone using ts-morph and file system traversal.
+// Builds a complete RepositoryGraph from a downloaded repository using ts-morph and file system traversal.
 // NO AI is used here — all analysis is deterministic.
 
 import { glob } from 'glob';
@@ -32,6 +32,12 @@ export interface AnalysisResult {
   totalLines: number;
 }
 
+/** Bigger files are data or generated, and reading them all would fill the memory */
+const MAX_READ = 1_000_000;
+const MAX_PARSED = 200_000;
+/** Parsed files stay in memory together. This many take a few hundred megabytes. */
+const MAX_PARSED_FILES = 1_500;
+
 export async function analyzeRepository(clonePath: string): Promise<AnalysisResult> {
   const allFiles = await glob('**/*', {
     cwd: clonePath,
@@ -57,7 +63,9 @@ export async function analyzeRepository(clonePath: string): Promise<AnalysisResu
   // Pass 1: collect all file metadata
   for (const relPath of allFiles) {
     const absPath = path.join(clonePath, relPath);
-    const stat = fs.statSync(absPath);
+    const stat = fs.lstatSync(absPath);
+    // A link can lead out of the repository, to files of this server
+    if (stat.isSymbolicLink()) continue;
 
     if (stat.isDirectory()) {
       folderSet.add(relPath);
@@ -66,7 +74,7 @@ export async function analyzeRepository(clonePath: string): Promise<AnalysisResu
 
     const ext = path.extname(relPath).toLowerCase().replace('.', '');
     const lang = extensionToLanguage(ext);
-    const lines = countLines(absPath);
+    const lines = stat.size > MAX_READ ? 0 : countLines(absPath);
 
     totalLines += lines;
     languageCount[lang] = (languageCount[lang] ?? 0) + lines;
@@ -91,7 +99,8 @@ export async function analyzeRepository(clonePath: string): Promise<AnalysisResu
 
   // Pass 2: deep TypeScript/JavaScript analysis via ts-morph
   const tsFiles = fileNodes
-    .filter((f) => ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs'].includes(f.extension))
+    .filter((f) => ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs'].includes(f.extension) && f.sizeBytes <= MAX_PARSED)
+    .slice(0, MAX_PARSED_FILES)
     .map((f) => path.join(clonePath, f.path));
 
   const tsProject = new Project({ skipAddingFilesFromTsConfig: true });
@@ -101,10 +110,11 @@ export async function analyzeRepository(clonePath: string): Promise<AnalysisResu
   const componentNodes: ComponentNode[] = [];
   const apiRouteNodes: APIRouteNode[] = [];
   const importGraph: Record<string, string[]> = {};
+  const nodesByPath = new Map(fileNodes.map((f) => [f.path, f]));
 
   for (const sourceFile of tsProject.getSourceFiles()) {
     const relPath = path.relative(clonePath, sourceFile.getFilePath());
-    const fileNode = fileNodes.find((f) => f.path === relPath);
+    const fileNode = nodesByPath.get(relPath);
     if (!fileNode) continue;
 
     // Extract imports
@@ -236,7 +246,8 @@ export async function analyzeRepository(clonePath: string): Promise<AnalysisResu
 function countLines(filePath: string): number {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
-    return content.split('\n').length;
+    // Pictures and other files that aren't text don't have lines
+    return content.includes('\0') ? 0 : content.split('\n').length;
   } catch {
     return 0;
   }

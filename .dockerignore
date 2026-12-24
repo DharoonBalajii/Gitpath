@@ -1,0 +1,16 @@
+# Never in an image: secrets, and the database on your computer
+.env
+.env.*
+!.env.example
+.pgdata
+
+# Made again inside the image
+node_modules
+.next
+*.tsbuildinfo
+
+.git
+.github
+.claude
+docs
+*.md

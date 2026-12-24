@@ -26,9 +26,16 @@ export const ADMIN_COOKIE = 'gp_admin_token';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24;
 
 // ─── Secret key ──────────────────────────────────────────────────────────────
-// Falls back to a dev placeholder — MUST be set in production via ADMIN_JWT_SECRET.
+// Anyone can read these in the repository, so with one of them anyone could sign a token
+const PUBLIC_SECRETS = ['dev-admin-secret-change-in-production', 'your-admin-jwt-secret-change-this-in-production'];
+
 function getSecret(): string {
-  return process.env.ADMIN_JWT_SECRET ?? 'dev-admin-secret-change-in-production';
+  const secret = process.env.ADMIN_JWT_SECRET?.trim();
+  if (secret && !PUBLIC_SECRETS.includes(secret)) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[admin] ADMIN_JWT_SECRET has to be set before anyone can sign in');
+  }
+  return PUBLIC_SECRETS[0]!;
 }
 
 // ─── Credential verification ──────────────────────────────────────────────────

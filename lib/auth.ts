@@ -69,4 +69,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     error: '/login',
   },
   session: { strategy: 'database' },
+  // On a server of your own, Auth.js refuses every session until it knows that the address of a
+  // request can be trusted. With NEXTAUTH_URL set it takes the address from there, whatever the
+  // request says, but it only recognises that for the setting's newer name, AUTH_URL.
+  trustHost: process.env.NEXTAUTH_URL ? true : undefined,
 });
