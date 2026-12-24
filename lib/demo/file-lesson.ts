@@ -41,7 +41,7 @@ If not, and GitHub says that the repo is public, the route saves a new row for i
       code: `const parsed = importRepositorySchema.safeParse(body);
 if (!parsed.success) {
   return NextResponse.json<APIResponse>(
-    { success: false, error: parsed.error.errors[0]?.message ?? 'Validation error' },
+    { success: false, error: parsed.error.issues[0]?.message ?? 'Validation error' },
     { status: 422 },
   );
 }`,
