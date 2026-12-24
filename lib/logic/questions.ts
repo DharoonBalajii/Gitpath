@@ -7,7 +7,7 @@
  */
 
 import { PATTERNS, type Pattern } from './patterns/catalogue';
-import { possibleEdits, type Edit, type EditKind } from './run/edits';
+import { possibleEdits, type Edit } from './run/edits';
 import { addProbes } from './run/probe';
 import { run } from './run/sandbox';
 import type { LogicQuestion, Outcome, RunnableCode, SampleRun, Trace } from './types';
@@ -34,7 +34,7 @@ const MAX_OPTION_LENGTH = 90;
 /** Longer calls are shown on their own, not in the middle of a sentence */
 const MAX_INLINE_CALL = 56;
 /** Each one is a run of the code, a few milliseconds long */
-const MAX_EDITS = 18;
+export const MAX_EDITS = 18;
 
 interface TriedEdit {
   edit: Edit;
@@ -45,11 +45,15 @@ interface TriedEdit {
 interface Extras {
   /** Wrong options written by hand, for the first question about each sample */
   wrong?: (readonly Option[] | undefined)[];
+  /** Mistakes to ask about before any others, most telling first */
+  mistakes?: Edit[];
 }
 
 /** Up to `limit` questions about the samples, from easier to harder. */
 export async function makeQuestions(code: LogicRun, limit = 4, extras: Extras = {}): Promise<PlacedQuestion[]> {
-  const tried = await tryEdits(code);
+  const mistakes = await tryEdits(code, extras.mistakes ?? []);
+  const edits = possibleEdits(code.code, code.language).filter((e) => !mistakes.some(({ edit }) => edit.code === e.code));
+  const tried = await tryEdits(code, spread(edits, MAX_EDITS));
   const first = predict(code, tried, extras);
   // Don't ask about a change that the feedback on the first question gives away
   const given = first?.notes.join(' ') ?? '';
@@ -59,7 +63,7 @@ export async function makeQuestions(code: LogicRun, limit = 4, extras: Extras = 
     loopCount(code),
     traceValue(code),
     nextLine(code),
-    whatIf(code, fresh) ?? whatIf(code, tried),
+    whatIf(code, mistakes, tried) ?? whatIf(code, fresh) ?? whatIf(code, tried),
   ].filter((q) => q !== null);
 
   // Too many: keep the ones that ask the most of people
@@ -70,9 +74,9 @@ export async function makeQuestions(code: LogicRun, limit = 4, extras: Extras = 
   return questions.filter((q) => kept.has(q));
 }
 
-export async function tryEdits({ code, language, samples }: LogicRun, kinds?: EditKind[]): Promise<TriedEdit[]> {
+export async function tryEdits({ language, samples }: LogicRun, edits: Edit[]): Promise<TriedEdit[]> {
   const tried: TriedEdit[] = [];
-  for (const edit of spread(possibleEdits(code, language, kinds), MAX_EDITS)) {
+  for (const edit of edits) {
     try {
       const probed = addProbes(edit.code, language);
       const outcomes: Outcome[] = [];
@@ -109,7 +113,8 @@ function predict({ code, samples }: LogicRun, tried: TriedEdit[], { wrong: writt
   });
 }
 
-function whatIf({ code, samples }: LogicRun, tried: TriedEdit[]): PlacedQuestion | null {
+/** About one of the edits in `tried`. What `others` come to makes wrong options as well. */
+function whatIf({ code, samples }: LogicRun, tried: TriedEdit[], others = tried): PlacedQuestion | null {
   const kinds: Edit['kind'][] = ['boundary', 'swap', 'missing'];
   // The last sample tends to be the most interesting, and the first has been asked about already
   const order = samples.map((_, i) => i).filter((i) => canBeOption(samples[i]!.trace.outcome)).reverse();
@@ -122,14 +127,10 @@ function whatIf({ code, samples }: LogicRun, tried: TriedEdit[]): PlacedQuestion
     const { edit } = pick;
     const { call, trace } = samples[sample]!;
     const right = then(pick, sample);
-    const changed = tried.filter((t) => t !== pick && canBeOption(t.outcomes[sample]!));
+    const changed = others.filter((t) => t !== pick && canBeOption(t.outcomes[sample]!));
     return finish({
       kind: 'WHAT_IF',
-      ...asking(call, (it) =>
-        edit.after
-          ? `Line ${edit.line} is changed to \`${edit.after}\`. What does ${it} return now?`
-          : `Someone deletes line ${edit.line}, \`${edit.before}\`. What does ${it} return now?`,
-      ),
+      ...asking(call, (it) => `${described(edit)} What does ${it} return now?`),
       right,
       wrong: [
         { text: now(sample), note: 'That’s what it returned before. The change does make a difference here.' },
@@ -164,10 +165,12 @@ function whatIf({ code, samples }: LogicRun, tried: TriedEdit[]): PlacedQuestion
   for (const sample of order) {
     const pick = tried.filter((t) => changes(t, sample)).sort(byKind)[0];
     if (!pick) continue;
+    const { after, line, to = line, meaning } = pick.edit;
+    const then = after ? 'With the change' : to > line ? 'Without those lines' : 'Without that line';
     return ask(
       pick,
       sample,
-      `With the code as it was, the result is \`${now(sample)}\`. ${pick.edit.after ? 'With the change' : 'Without that line'}, ${ending(pick.outcomes[sample]!)}.`,
+      `With the code as it was, the result is \`${now(sample)}\`. ${then}, ${ending(pick.outcomes[sample]!)}.${meaning ? ` ${meaning}` : ''}`,
     );
   }
   return null;
@@ -323,12 +326,23 @@ const LOOKALIKES: Partial<Record<Pattern['id'], Pattern['id'][]>> = {
   retry: ['async-steps', 'debounce', 'early-exit'],
   closures: ['object-with-state', 'recursion', 'events'],
   events: ['queue', 'closures', 'state-machine'],
+  'batch-loading': ['pagination', 'memoization', 'chunking', 'nested-loops'],
+  'error-handling': ['owner-check', 'retry', 'state-machine', 'early-exit'],
+  'race-condition': ['idempotency', 'debounce', 'queue', 'memoization'],
+  'owner-check': ['idempotency', 'race-condition', 'seen-set', 'state-machine', 'filter-and-map'],
+  'missing-values': ['owner-check', 'state-machine', 'early-exit', 'text-parsing'],
+  transaction: ['idempotency', 'race-condition', 'retry', 'queue', 'merging-records'],
+  idempotency: ['transaction', 'debounce', 'queue', 'counting'],
+  pagination: ['batch-loading', 'chunking', 'top-few', 'sliding-window'],
 };
 
-/** "Which idea is this?" The answer comes from the catalogue, not from running anything. */
-export function spotPattern(pattern: Pattern): PlacedQuestion {
-  const others = PATTERNS.filter((p) => p.id !== pattern.id);
-  const alike = LOOKALIKES[pattern.id] ?? others.filter((p) => p.family === pattern.family).map((p) => p.id);
+/**
+ * "Which idea is this?" The answer comes from the catalogue, not from running anything.
+ * Feedback on the other options says that the code doesn't do that, so `isMissing` has to be sure of it.
+ */
+export function spotPattern(pattern: Pattern, isMissing: (other: Pattern) => boolean = () => true): PlacedQuestion {
+  const others = PATTERNS.filter((p) => p.id !== pattern.id && isMissing(p));
+  const alike = [...(LOOKALIKES[pattern.id] ?? []), ...others.filter((p) => p.family === pattern.family).map((p) => p.id)];
   return finish({
     kind: 'SPOT_PATTERN',
     question: 'Which idea is this code built on?',
@@ -428,6 +442,11 @@ function ending(outcome: Outcome): string {
 
 function withoutType(error: string): string {
   return error.replace(/^\w*Error: /, '');
+}
+
+function described({ line, to = line, before, after }: Edit): string {
+  if (after) return `Line ${line} is changed to \`${after}\`.`;
+  return `Someone deletes ${to > line ? `lines ${line} to ${to}, the whole` : `line ${line},`} \`${before}\`.`;
 }
 
 function withEdit({ line, after, before }: Edit): string {
@@ -536,7 +555,7 @@ export function isShort(value: string): boolean {
 /* ── Mixing ────────────────────────────────────────────────────────── */
 
 /** At most `max` items, taken evenly from the whole list */
-function spread<T>(items: T[], max: number): T[] {
+export function spread<T>(items: T[], max: number): T[] {
   if (items.length <= max) return items;
   return Array.from({ length: max }, (_, i) => items[Math.floor((i * items.length) / max)]!);
 }

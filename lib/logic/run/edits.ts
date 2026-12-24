@@ -24,11 +24,15 @@ export type EditKind =
 export interface Edit {
   kind: EditKind;
   line: number;
+  /** The last line, if it takes up more than one */
+  to?: number;
   /** The line as it was and as it is now, without the space in front. `after` is empty if the line is gone. */
   before: string;
   after: string;
   /** All of the code with the change made */
   code: string;
+  /** What it would mean for the people who use the app */
+  meaning?: string;
 }
 
 const BOUNDARIES: Partial<Record<ts.SyntaxKind, string>> = {

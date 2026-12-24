@@ -193,7 +193,7 @@ function LessonStop({
           </span>
         </span>
         <span className="min-w-0">
-          <span className="line-clamp-2 font-display text-lg font-semibold leading-tight decoration-2 underline-offset-4 group-hover:underline">
+          <span className="line-clamp-2 font-display text-lg font-semibold leading-tight decoration-2 underline-offset-4 [overflow-wrap:anywhere] group-hover:underline md:line-clamp-3">
             {lesson.title}
           </span>
           <span className="mt-1 block text-sm text-muted-foreground">

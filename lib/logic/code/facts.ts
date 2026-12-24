@@ -30,6 +30,8 @@ export interface Facts {
   /** Functions inside this one */
   inner: InnerFunction[];
   tries: number[];
+  /** What happens after something in a `try` fails, and what happens either way */
+  catches: Catch[];
   throws: number[];
   awaits: { line: number; inLoop: boolean }[];
 }
@@ -47,6 +49,8 @@ export interface Loop {
 
 export interface Check {
   line: number;
+  /** Where the part that runs if it's true ends */
+  end: number;
   kind: 'if' | 'choice' | 'switch';
   condition: string;
   /** What happens right away if it's true */
@@ -59,6 +63,7 @@ export interface Check {
 export interface Call {
   /** Where its name is. In a chain, that's not where the statement starts. */
   line: number;
+  end: number;
   /** The last part of what's called: `push` in `list.push(x)` */
   name: string;
   /** What it's called on: `list` in `list.push(x)` */
@@ -79,6 +84,16 @@ export interface Assignment {
   value: string;
   inLoop: boolean;
   isNew: boolean;
+}
+
+export interface Catch {
+  line: number;
+  end: number;
+  kind: 'catch' | 'finally';
+  /** Which errors it's for, and what they're called: `error`, `KeyError as e` */
+  what: string;
+  /** The block without its comments. Empty if nothing happens in it. */
+  body: string;
 }
 
 export interface Return {
@@ -205,7 +220,7 @@ function readFacts(node: Node, name: string, kind: Facts['kind'], owner: string 
     params: paramsOf(node),
     text: outer.text,
     code: withoutComments(outer),
-    loops: [], checks: [], calls: [], selfCalls: [], sets: [], returns: [], inner: [], tries: [], throws: [], awaits: [],
+    loops: [], checks: [], calls: [], selfCalls: [], sets: [], returns: [], inner: [], tries: [], catches: [], throws: [], awaits: [],
   };
   const body = node.childForFieldName('body');
 
@@ -244,23 +259,24 @@ function readFacts(node: Node, name: string, kind: Facts['kind'], owner: string 
       case 'if_statement':
       case 'elif_clause': {
         const isTop = place.depth === (body ? 1 : 0) && place.loops === 0 && !place.within.length;
+        const consequence = current.childForFieldName('consequence');
         facts.checks.push({
-          line, kind: 'if', inLoop, isTop,
+          line, end: (consequence ?? current).endPosition.row + 1, kind: 'if', inLoop, isTop,
           condition: oneLine(unwrap(current.childForFieldName('condition')?.text ?? '')),
-          then: firstStep(current.childForFieldName('consequence')),
+          then: firstStep(consequence),
         });
         break;
       }
       case 'ternary_expression':
       case 'conditional_expression':
-        facts.checks.push({ line, kind: 'choice', condition: oneLine((current.childForFieldName('condition') ?? current).text), then: null, inLoop, isTop: false });
+        facts.checks.push({ line, end: current.endPosition.row + 1, kind: 'choice', condition: oneLine((current.childForFieldName('condition') ?? current).text), then: null, inLoop, isTop: false });
         break;
       case 'switch_statement':
       case 'switch_expression':
       case 'expression_switch_statement':
       case 'match_statement':
         facts.checks.push({
-          line, kind: 'switch', then: null, inLoop, isTop: false,
+          line, end: current.endPosition.row + 1, kind: 'switch', then: null, inLoop, isTop: false,
           condition: oneLine(unwrap((current.childForFieldName('value') ?? current.childForFieldName('condition') ?? current.childForFieldName('subject'))?.text ?? '')),
         });
         break;
@@ -320,8 +336,22 @@ function readFacts(node: Node, name: string, kind: Facts['kind'], owner: string 
         facts.throws.push(line);
         break;
       case 'try_statement':
+      case 'try_with_resources_statement':
         facts.tries.push(line);
         break;
+      case 'catch_clause':
+      case 'except_clause':
+      case 'finally_clause': {
+        const isBlock = (child: Node) => child.type === 'block' || child.type === 'statement_block';
+        const block = current.namedChildren.find(isBlock);
+        facts.catches.push({
+          line, end: current.endPosition.row + 1,
+          kind: current.type === 'finally_clause' ? 'finally' : 'catch',
+          what: oneLine(current.namedChildren.find((child) => !isBlock(child) && child.type !== 'comment')?.text ?? ''),
+          body: block ? oneLine(withoutComments(block).replace(/^\{|\}$/g, '')) : '',
+        });
+        break;
+      }
       case 'await_expression':
       case 'await':
         facts.awaits.push({ line, inLoop: place.loops > 0 });
@@ -370,22 +400,23 @@ function loopKind(node: Node): Loop['kind'] | null {
   }
 }
 
-function readCall(node: Node): Pick<Call, 'line' | 'name' | 'on' | 'args'> {
+function readCall(node: Node): Pick<Call, 'line' | 'end' | 'name' | 'on' | 'args'> {
   const args = oneLine(node.childForFieldName('arguments')?.text.slice(1, -1) ?? '');
   const line = node.startPosition.row + 1;
+  const end = node.endPosition.row + 1;
   if (node.type === 'method_invocation') {
     const name = node.childForFieldName('name');
-    return { line: name ? name.startPosition.row + 1 : line, name: name?.text ?? '', on: node.childForFieldName('object')?.text ?? '', args };
+    return { line: name ? name.startPosition.row + 1 : line, end, name: name?.text ?? '', on: node.childForFieldName('object')?.text ?? '', args };
   }
   if (node.type === 'new_expression' || node.type === 'object_creation_expression') {
     const type = node.childForFieldName('constructor') ?? node.childForFieldName('type');
-    return { line, name: `new ${type?.text.replace(/<[\s\S]*$/, '') ?? ''}`, on: '', args };
+    return { line, end, name: `new ${type?.text.replace(/<[\s\S]*$/, '') ?? ''}`, on: '', args };
   }
   const callee = node.childForFieldName('function');
   const property = callee?.childForFieldName('property') ?? callee?.childForFieldName('attribute') ?? callee?.childForFieldName('field');
-  if (!callee || !property) return { line, name: callee?.text ?? '', on: '', args };
+  if (!callee || !property) return { line, end, name: callee?.text ?? '', on: '', args };
   const on = callee.childForFieldName('object') ?? callee.childForFieldName('operand');
-  return { line: property.startPosition.row + 1, name: property.text, on: oneLine(on?.text ?? ''), args };
+  return { line: property.startPosition.row + 1, end, name: property.text, on: oneLine(on?.text ?? ''), args };
 }
 
 function targetOf(node: Node): Pick<Assignment, 'target' | 'base' | 'key'> {

@@ -8,7 +8,21 @@
 
 import { asCode } from '../utils/code';
 import { ordinal } from '../utils/ordinal';
-import { canBeOption, countOf, hash, isShort, list, OPTIONS, say, shuffle, tryEdits, type LogicRun, type PlacedQuestion } from './questions';
+import {
+  canBeOption,
+  countOf,
+  hash,
+  isShort,
+  list,
+  MAX_EDITS,
+  OPTIONS,
+  say,
+  shuffle,
+  spread,
+  tryEdits,
+  type LogicRun,
+  type PlacedQuestion,
+} from './questions';
 import { possibleEdits, type Edit, type EditKind } from './run/edits';
 import { addProbes } from './run/probe';
 import { run } from './run/sandbox';
@@ -27,7 +41,7 @@ interface Bug {
 
 /** `asked` is a line that another question has made a mistake in already. */
 export async function findBug(code: LogicRun, asked: number | null = null): Promise<PlacedQuestion | null> {
-  const tried = await tryEdits(code, BUGS);
+  const tried = await tryEdits(code, spread(possibleEdits(code.code, code.language, BUGS), MAX_EDITS));
   const bugs = tried.flatMap(({ edit, outcomes }) =>
     outcomes.flatMap((actual, sample): Bug[] => (isVisible(code.samples[sample]!.trace.outcome, actual) ? [{ edit, sample, actual }] : [])),
   );

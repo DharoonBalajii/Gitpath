@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Check, CircleHelp } from 'lucide-react';
 import { InlineCode } from '@/components/lesson/InlineCode';
 import type { Suggestion } from '@/lib/learning/types';
+import { inText } from '@/lib/logic/patterns/names';
 import { cn } from '@/lib/utils/cn';
 
 const DIFFICULTY_LINE = { Easy: 'green', Medium: 'yellow', Hard: 'tomato' } as const;
@@ -76,7 +77,7 @@ function Problem({ problem, showIdea, canMark }: { problem: Suggestion; showIdea
         <p className="mt-1.5 leading-relaxed text-muted-foreground">
           The idea:{' '}
           <Link href={`/logic/${pattern.id}`} className="font-medium text-foreground underline decoration-2 underline-offset-4 hover:decoration-4">
-            {pattern.name}
+            {inText(pattern.name)}
           </Link>
           .{' '}{reason && <InlineCode>{reason}</InlineCode>}
         </p>

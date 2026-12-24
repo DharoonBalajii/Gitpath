@@ -8,6 +8,7 @@ import { logger } from '../logger';
 import { LANGUAGE_NAMES } from '../logic/code/parser';
 import type { LogicTarget } from '../logic/code/select';
 import { findBug } from '../logic/find-bug';
+import { withoutGuards } from '../logic/guards';
 import { exampleOf } from '../logic/patterns/bank';
 import { isPatternId, patternById, type Pattern, type PatternId } from '../logic/patterns/catalogue';
 import { makeQuestions, spotPattern, type LogicRun, type PlacedQuestion } from '../logic/questions';
@@ -233,18 +234,27 @@ function cleanCall(call: string): string {
 export async function quizFrom({ target }: Pick<LogicContent, 'target'>, demo: Demo | null, main: Pattern | null): Promise<QuizDraft[]> {
   // Only when the analyser and the AI agree, because a wrong answer here would teach the wrong thing
   const isSure = target.patterns.some((p) => p.id === main?.id);
-  const about: QuizDraft[] = main && isSure ? [spotInCode(target.code, main)] : [];
+  const about: QuizDraft[] = main && isSure ? [spotInCode(target, main)] : [];
   if (!demo) return about;
-  const questions: PlacedQuestion[] =
-    demo.origin === 'example' && main
-      ? exampleOf(main.id).questions.filter((q) => q.kind !== 'SPOT_PATTERN' && q.kind !== 'FIND_BUG').slice(0, 3)
-      : await makeQuestions(demo.run, 3);
+  const questions = demo.origin === 'example' && main ? aboutExample(main) : await aboutDemo(demo, main);
   return [...about, ...questions.map((q) => draftFromRun(q, demo.run, main))];
 }
 
+function aboutExample(pattern: Pattern): PlacedQuestion[] {
+  const questions = exampleOf(pattern.id).questions.filter((q) => q.kind !== 'SPOT_PATTERN' && q.kind !== 'FIND_BUG');
+  // The last one is about what happens with a mistake in it, and that's what these ideas are for
+  return pattern.family === 'apps' ? [...questions.slice(0, -1).slice(0, 2), ...questions.slice(-1)] : questions.slice(0, 3);
+}
+
+async function aboutDemo({ run }: Demo, pattern: Pattern | null): Promise<PlacedQuestion[]> {
+  return makeQuestions(run, 3, { mistakes: pattern?.family === 'apps' ? await withoutGuards(run) : [] });
+}
+
 /** "Which idea is this?", about their own code */
-function spotInCode(code: string, pattern: Pattern): QuizDraft {
-  const { options, answer, notes, explanation, question } = spotPattern(pattern);
+function spotInCode({ code, patterns }: LogicTarget, pattern: Pattern): QuizDraft {
+  // Whether code deals with a risk isn't always seen by the rules. Saying that it doesn't could be wrong.
+  const isMissing = (other: Pattern) => other.family !== 'apps' && !patterns.some((p) => p.id === other.id);
+  const { options, answer, notes, explanation, question } = spotPattern(pattern, isMissing);
   return {
     type: 'SPOT_PATTERN',
     question,

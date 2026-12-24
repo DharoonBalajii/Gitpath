@@ -23,7 +23,7 @@ import type { LogicContent } from '@/lib/lessons/types';
 import { writeAhead } from '@/lib/lessons/write';
 import { moduleLine } from '@/lib/line/colors';
 import { nameOf } from '@/lib/logic/code/name';
-import { isPatternId } from '@/lib/logic/patterns/catalogue';
+import { isPatternId, patternById } from '@/lib/logic/patterns/catalogue';
 import { readableBy } from '@/lib/queries/repository-access';
 import { lessonAfter } from '@/lib/utils/course-progress';
 import { readFlow } from '@/lib/utils/flow';
@@ -140,6 +140,7 @@ export default async function LessonPage({ params }: Props) {
         files: lesson.relatedFiles,
         concepts: lesson.conceptsCovered,
         functionName: content ? nameOf(content.target) : undefined,
+        isSafeguard: patterns[0] && patternById(patterns[0]).family === 'apps',
       })}
       header={
         <LearnHeader

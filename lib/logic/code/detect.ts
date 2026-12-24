@@ -6,7 +6,7 @@
  */
 
 import type { PatternId } from '../patterns/catalogue';
-import { EACH_CALLS, type Assignment, type Call, type Facts, type Loop } from './facts';
+import { EACH_CALLS, type Assignment, type Call, type Check, type Facts, type Loop } from './facts';
 
 export interface Match {
   pattern: PatternId;
@@ -40,17 +40,18 @@ const MORE_EXACT: Partial<Record<PatternId, PatternId[]>> = {
   'tree-walk': ['graph-search', 'what-comes-first'],
   queue: ['graph-search', 'sliding-window', 'what-comes-first'],
   stack: ['backtracking', 'graph-search', 'top-few'],
-  'seen-set': ['graph-search', 'what-comes-first'],
+  'seen-set': ['graph-search', 'what-comes-first', 'idempotency'],
   'nested-loops': ['grid-walk', 'sliding-window', 'building-up', 'graph-search', 'two-pointers'],
   'running-total': ['sliding-window', 'counting', 'building-up'],
   'best-so-far': ['sliding-window', 'building-up'],
   'two-pointers': ['binary-search', 'sliding-window'],
   'early-exit': ['binary-search', 'two-pointers', 'retry', 'memoization', 'graph-search'],
-  'async-steps': ['retry', 'debounce'],
+  'async-steps': ['retry', 'debounce', 'race-condition', 'transaction'],
   'custom-sort': ['top-few', 'ranges'],
   'lookup-table': ['counting', 'grouping', 'memoization', 'merging-records', 'state-machine', 'graph-search', 'building-up'],
   closures: ['debounce', 'memoization', 'events'],
   'filter-and-map': ['merging-records'],
+  'error-handling': ['retry', 'transaction'],
 };
 
 const RULES: Partial<Record<PatternId, Rule>> = {
@@ -168,10 +169,7 @@ const RULES: Partial<Record<PatternId, Rule>> = {
     const places = cuts.map((line) => CUT.exec(lineAt(f, line))).map((m) => m?.[1] ?? m?.[2]);
     // `while (start < end)` with `start += size` in it
     const steps = f.sets.filter((s) => s.inLoop && s.operator === '+=' && s.value !== '1' && places.includes(s.base));
-    if ((jumps.length || steps.length) && cuts.length) return found(0.85, [...jumps, ...cuts, ...steps]);
-    // Pages: `slice((page - 1) * size, page * size)`
-    const pages = lines(f, /\((\w*[pP]age\w*) ?- ?1\) ?\* ?\w+|slice\(\w*([sS]tart|[oO]ffset)\w*, ?\w*([sS]tart|[oO]ffset|[eE]nd)\w*/);
-    return found(0.6, pages);
+    return (jumps.length || steps.length) && cuts.length ? found(0.85, [...jumps, ...cuts, ...steps]) : null;
   },
 
   'top-few'(f) {
@@ -463,7 +461,195 @@ const RULES: Partial<Record<PatternId, Rule>> = {
     const methods = f.inner.length;
     return methods >= 2 && own.length + changes.length >= 2 ? found(0.6, [...own, ...changes]) : null;
   },
+
+  /* What breaks in real apps. These rules see code that deals with a problem. When it doesn't,
+     they say nothing: whether it should have is more than a rule can know. */
+
+  'batch-loading'(f) {
+    const queries = f.calls.filter((c) => LIST_OF_IDS.test(c.args) || (TAKES_LIST.test(c.name) && /\w/.test(c.args) && !WRITTEN_LIST.test(c.args)));
+    // Not what's around a query, such as `$transaction(…)`
+    const innermost = queries.filter((c) => !queries.some((other) => other.args.length < c.args.length && other.line >= c.line && other.end <= c.end && c.args.includes(other.args)));
+    const asks = [...innermost.flatMap((c) => linesIn(f, c, LIST_OF_IDS)), ...lines(f, LIST_IN_SQL)];
+    if (asks.length) {
+      // Where the list was put together, or where what came back is filed by its id
+      const lists = f.sets.filter((s) => s.isNew && /\bmap\(|\bnew (Map|Set)\(|\bset\(|values_list\(| for \w+ in /.test(s.value) && !/\bawait\b/.test(s.value));
+      const collects = lists.filter((s) => asks.some((line) => mentions(lineAt(f, line), s.target)) || /^new Map\(|^\{.*: .* for /.test(s.value));
+      return found(collects.length ? 0.8 : 0.6, [...asks, ...collects]);
+    }
+    // What belongs to each item comes along with the list: every post with its author
+    const along = f.calls.filter((c) => /^(prefetch_related|select_related|selectinload|joinedload|subqueryload|leftJoinAndSelect)$/.test(c.name) || (c.name === 'findMany' && /\binclude: ?\{/.test(c.args)));
+    const isOne = f.calls.some((c) => /^(get|get_object_or_404|first|one|one_or_none|getOne|scalar_one_or_none)$/.test(c.name));
+    return isOne ? null : found(0.5, along.flatMap((c) => linesIn(f, c, /\binclude: ?\{/)));
+  },
+
+  'error-handling'(f) {
+    const caught = [
+      ...f.catches.filter((c) => c.kind === 'catch'),
+      ...f.calls.filter((c) => c.name === 'catch' && c.on).map((c) => ({ ...c, what: '', body: c.args })),
+    ];
+    // Letting the same error through, or only writing it down, decides nothing
+    const decides = caught.filter((c) => /\breturn\b(?! ?(err|error|e|ex)?;?\s*$)|\b(throw|raise) (?!\w+;?\s*$)\S|\bset\w*([eE]rror|[sS]tatus|[mM]essage)\w*\(|\.(status|sendStatus)\(|[eE]rror\w* ?=[^=]|\bnext\(\w/.test(c.body));
+    const tellsApart = [
+      ...decides.filter((c) => /\binstanceof\b|\.(code|name|status|statusCode)\b ?={2,3}|\bisinstance\(/.test(c.body) || (/\w/.test(c.what) && !/^[a-z_]\w*$|\b(Base|Runtime)?Exception\b|\bThrowable\b/.test(c.what))),
+      ...lines(f, /\berrors\.(Is|As)\(|\berr ?[!=]= ?\w+\.Err[A-Z]\w*/),
+    ];
+    const cleansUp = f.catches.filter((c) => c.kind === 'finally' && c.body);
+    // `fetch` doesn't fail when the server says no. Someone has to look.
+    const looks = [...f.checks.filter((c) => c.then !== null && /!\w+(\.\w+)*\.ok\b|\.(status|status_code|StatusCode)\b ?(!==?|>=?) ?(\d|http\.)/.test(c.condition)), ...f.calls.filter((c) => c.name === 'raise_for_status')];
+    const kinds = [decides, tellsApart, cleansUp, looks].filter((signs) => signs.length).length;
+    return kinds ? found(0.4 + kinds * 0.1, [...decides, ...tellsApart, ...cleansUp, ...looks]) : null;
+  },
+
+  'race-condition'(f) {
+    const waits = f.awaits.length > 0 || f.calls.some((c) => c.name === 'then');
+    // What a function gives back is for later, like tidying up when nobody needs the answer anymore
+    const isLater = (line: number) => f.inner.some((i) => i.isReturned && line >= i.line && line < i.line + i.text.split('\n').length);
+    // Every search gets a number. If there's a newer one, this answer came too late.
+    const counters = f.sets.filter((s) => s.key === null && s.operator === '+=' && s.value === '1' && !s.inLoop);
+    const isLate = f.checks.filter((c) => {
+      const [, a = '', b = ''] = /^([A-Za-z_][\w.]*) ?[!=]==? ?([A-Za-z_][\w.]*)$/.exec(c.condition) ?? [];
+      return a !== b && counters.some((s) => s.target === a || s.target === b);
+    });
+    if (waits && isLate.length) return found(0.85, [...counters.filter((s) => isLate.some((c) => mentions(c.condition, s.target))), ...isLate]);
+    const flags = f.sets.filter((s) => /^(true|false)$/.test(s.value) && isLater(s.line));
+    const asked = f.checks.filter((c) => !isLater(c.line) && flags.some((s) => mentions(c.condition, s.target)));
+    if (waits && asked.length) return found(0.8, [...asked, ...flags]);
+    // Calling off the one before. Stopping after a while is a time limit and not this.
+    const starts = f.calls.filter((c) => c.name === 'new AbortController');
+    const stops = f.calls.filter((c) => c.name === 'abort' && !c.within.length && (isLater(c.line) || starts.some((s) => s.line > c.line)));
+    if (starts.length && stops.length) return found(0.7, [...starts, ...stops]);
+
+    const rows = lines(f, /\bFOR (NO KEY )?UPDATE\b|\b(select_for_update|with_for_update|lockForUpdate)\(|\bPESSIMISTIC_WRITE\b|\bLOCK\.UPDATE\b/);
+    if (rows.length) return found(0.8, rows);
+    const opens = f.calls.filter((c) => /^(unlock|Unlock|release)$/.test(c.name));
+    const locks = f.calls.filter((c) => (/^(lock|Lock|tryLock)$/.test(c.name) || (c.name === 'acquire' && /lock|mutex/i.test(c.on))) && opens.some((o) => o.on === c.on));
+    if (locks.length) return found(0.65, [...locks, ...opens.filter((o) => locks.some((c) => c.on === o.on))]);
+    const alone = [...lines(f, /^\s*((public|protected|private|static|final) )*synchronized\b|^\s*(async )?with [^:]*\b\w*([lL]ock|[mM]utex)\w*(\(.*\))?( as \w+)?:/), ...f.calls.filter((c) => c.name === 'runExclusive')];
+    if (alone.length) return found(0.65, alone);
+    // `stock = stock - 1` inside the database, where nothing can come in between
+    const atOnce = [
+      ...f.calls.filter((c) => /^(update\w*|findOneAndUpdate|findByIdAndUpdate|upsert)$/.test(c.name)).flatMap((c) => insideOf(f, c, /\b(increment|decrement): |\$inc\b|\bF\(['"]\w+['"]\) ?[-+]/)),
+      ...lines(f, /\bSET\b.*\b(\w+) ?= ?(\w+\.)?\1 ?[-+]|\b(compareAndSet|incrementAndGet|decrementAndGet|getAndIncrement|CompareAndSwap\w*)\(/),
+    ];
+    return found(0.5, atOnce);
+  },
+
+  'owner-check'(f) {
+    // Leaving if it's someone else's. `=== me` is mostly about something else, like not following yourself.
+    const compares = f.checks.filter((c) => c.kind === 'if' && leaves(f, c) && operandsOf(c.condition).some(([a, b]) => (isOwner(a) && isMe(b)) || (isOwner(b) && isMe(a))));
+    // Asking for the id and the owner together: then somebody else's isn't found
+    const queries = f.calls.filter((c) => QUERIES.test(c.name) && whereOf(c.args).some(hasIdAndOwner));
+    const chains = f.calls.filter((c) => c.name === 'eq' && OWNER_FIELD.test(c.args) && c.on.split('.eq(').slice(1).some((args) => /^['"]id['"],/.test(args)));
+    const byName = f.calls.filter((c) => /^(find|get|delete|exists|count)\w*ByIdAnd(User|Owner|Author|Account|Tenant|Team)\w*$/.test(c.name));
+    const inSql = lines(f, new RegExp(`\\b${OWNER}_id ?= ?${SQL_VALUE} +(AND|and)\\b[^()]*\\bid ?= ?${SQL_VALUE}|\\bid ?= ?${SQL_VALUE} +(AND|and)\\b[^()]*\\b${OWNER}_id ?= ?${SQL_VALUE}`));
+    return found(compares.length ? 0.75 : 0.65, [...compares, ...queries.flatMap((c) => linesIn(f, c, OWNER_FIELD)), ...chains, ...byName, ...inSql]);
+  },
+
+  'missing-values'(f) {
+    const looked = f.sets.filter((s) => s.key === null && s.operator === '=' && (LOOKS_UP.test(s.value) || /^[\w.]+\[[\w.]+\]!?$|\w\?\.\w/.test(s.value)));
+    const isMissing = ({ condition }: Check, target: string) => {
+      const names = target.match(/[A-Za-z_]\w*/g)?.filter((name) => !/^(is|has|can|should|already)(?=[A-Z_])/.test(name)) ?? [];
+      if (!names.length) return false;
+      // In Go it's `ok` that says whether it's there: `user, ok := users[id]`
+      const says = /^\w+, ?\w+$/.test(target) ? names.slice(-1) : names;
+      const isNothing = new RegExp(`(^|[^\\w.])(${names.join('|')}) ?(={2,3} ?(null|undefined|nil)\\b|is None\\b)`);
+      return isNothing.test(condition) || new RegExp(`(^|[^\\w.])(!|not )(${says.join('|')})(?![\\w.(\\[?])`).test(condition);
+    };
+    const checked = f.checks.filter((c) => c.kind === 'if' && leaves(f, c) && looked.some((s) => s.line <= c.line && isMissing(c, s.target)));
+    const isEmpty = f.checks.filter((c) => c.kind === 'if' && leaves(f, c) && /^(![\w.?]+\.(length|size)|[\w.?]+\.(length|size)(\(\))? ?={2,3} ?0|len\([\w.]+\) ?== ?0|[\w.]*\.isEmpty\(\)|\w+\.isEmpty\([\w.]+\))$/.test(c.condition));
+    const instead = lines(f, /\?\?(?!=) ?[^\s=]|\|\| ?(\[\]|\{\})|\.(orElse|getOrDefault|orElseGet|orElseThrow)\(|\bor (\[\]|\{\})/);
+    // Filling in a setting is too small to be the idea of a function
+    if (!checked.length && !isEmpty.length) return null;
+    const kinds = [checked, isEmpty, instead].filter((signs) => signs.length).length;
+    return found(0.4 + kinds * 0.1, [...checked, ...isEmpty, ...instead]);
+  },
+
+  transaction(f) {
+    const starts = [
+      ...f.calls.filter((c) => /^(\$?transaction|withTransaction|inTransaction|runInTransaction|runTransaction|Transaction)$/.test(c.name) && /=>|function|\bfunc\b|^\[/.test(c.args)),
+      ...lines(f, /\btransaction\.atomic\b|@Transactional\b(?!.*readOnly ?= ?true)|\bBEGIN\b|\.(Begin|BeginTx|Beginx|beginTransaction|startTransaction)\(/),
+    ];
+    // `accounts[from] -= amount` is a change as well
+    const changes = [...f.calls.filter(changesSomething), ...f.sets.filter((s) => /^[-+]=$/.test(s.operator) && /[.[]/.test(s.target))];
+    // One change can't be left half done, unless it's one for each item
+    if (!starts.length || (changes.length < 2 && !changes.some((c) => c.inLoop))) return null;
+    const ends = lines(f, /\b(COMMIT|ROLLBACK)\b|\.([cC]ommit|[rR]ollback|commitTransaction|abortTransaction)\(/);
+    return found(ends.length ? 0.85 : 0.75, [...starts, ...ends]);
+  },
+
+  idempotency(f) {
+    const keys = lines(f, /idempotency[-_ ]?key/i);
+    if (keys.length) return found(0.8, keys);
+    // The same request, event or message again: `if (orders.has(requestId)) return orders.get(requestId)`
+    const known = f.calls.filter(
+      (c) =>
+        /^(has|get|containsKey|contains|exists|findUnique|findFirst|findOne|find_one|first)$/.test(c.name) && ONLY_ONCE.test(c.args) &&
+        f.checks.some((check) => check.line >= c.line && check.line <= c.line + 3 && check.then === 'return') &&
+        f.calls.some((save) => save.line > c.line && /^(add|set|put|create|insert|insertOne|save|setex)$/.test(save.name) && ONLY_ONCE.test(save.args)),
+    );
+    if (known.length) return found(0.85, [...known, ...f.checks.filter((c) => known.some((k) => c.line >= k.line && c.line <= k.line + 3))]);
+    const once = f.checks.filter((c) => c.kind === 'if' && c.then === 'return').flatMap((c) => {
+      const marks = marksAsDone(f, c);
+      return marks.length ? [c, ...marks] : [];
+    });
+    // Look for it, hand it back if it's there, and only then make a new one
+    const existing = f.checks.filter(
+      (c) =>
+        c.then === 'return' && /^\w+$/.test(c.condition) &&
+        f.sets.some((s) => s.target === c.condition && s.line < c.line && LOOKS_UP.test(s.value) && !/cache/i.test(s.target + s.value)) &&
+        f.returns.some((r) => r.line >= c.line && r.line <= c.end && new RegExp(`^${escape(c.condition)}\\b(?!\\.)`).test(r.text)) &&
+        f.calls.some((call) => call.line > c.line && /^(create|insert|save|insertOne|add)$/.test(call.name) && changesSomething(call)),
+    );
+    if (once.length || existing.length) return found(0.65, [...once, ...existing]);
+    // The database skips what is there already
+    return found(0.6, lines(f, /\b(ON CONFLICT|on conflict)\b.*\b(DO NOTHING|do nothing)\b|\bINSERT (OR )?IGNORE\b|\b(ignore_conflicts ?= ?True|skipDuplicates: ?true)\b|\bonConflictDoNothing\(/));
+  },
+
+  pagination(f) {
+    const jumps = lines(f, /\(\w*[pP]age\w*(\.\w+)? ?- ?1\)? ?\* ?[\w.]+|\b\w*[pP]age(Index|Num(ber)?|No)? ?\* ?[\w.]*([sS]ize|[lL]imit|[pP]er_?[pP]age|PAGE_SIZE)\b/);
+    const called = (names: RegExp) => f.calls.filter((c) => names.test(c.name) && c.args);
+    const queries = f.calls.filter((c) => QUERIES.test(c.name));
+    const skips = [...called(/^(skip|offset|setFirstResult|startAfter)$/), ...queries.flatMap((c) => insideOf(f, c, /\b(skip|offset|cursor)\b(?=[ :=,}])/)), ...lines(f, /\bOFFSET\b|\boffset [$?:%{]/)];
+    const takes = [...called(/^(limit|take|setMaxResults)$/), ...queries.flatMap((c) => insideOf(f, c, /\b(take|limit)\b(?=[ :=,}])/)), ...lines(f, /\bLIMIT\b|\blimit [$?:%{]/)];
+    const more = lines(f, /\b(next_?[cC]ursor|end_?[cC]ursor|has_?[mM]ore|has_?[nN]ext(_?[pP]age)?|next_?[pP]age_?[tT]oken|NextPageToken|totalPages|total_pages)\b/);
+    if (skips.length && takes.length) return found(more.length || jumps.length ? 0.8 : 0.65, [...jumps, ...skips, ...takes, ...more]);
+    if (jumps.length || (more.length && takes.length)) return found(0.65, [...jumps, ...takes, ...more]);
+    const ready = [...called(/^(paginate|new Paginator|Paginator|paginate_queryset|startPage)$/), ...f.calls.filter((c) => c.on === 'PageRequest' && c.name === 'of')];
+    return found(0.55, ready);
+  },
 };
+
+/* ── Words that the rules for real apps look for ───────────────────── */
+
+/** What something can be looked up by. `status` or `type` would be a filter. */
+const KEY = String.raw`\w*(?:[iI][dD]|pk|[sS]lug|[cC]ode|[eE]mail|[uU]uid|[hH]ash)`;
+/** A list that was put together, unlike `['PAID', 'SENT']` or `OPEN_STATES` */
+const LIST = String.raw`(?!\[ ?(?!\.\.\.)|[A-Z][A-Z\d_]+\b)[\w.[(]`;
+const LIST_OF_IDS = new RegExp(
+  `\\b(${KEY}|key|name)s?['"]?: ?\\{ ?['"]?(in|\\$in|\\[Op\\.in\\])['"]?: ?${LIST}|\\b\\w+__in ?= ?(?![[(] ?['"\\d]|[A-Z][A-Z\\d_]+\\b)\\w|\\b${KEY}s?\\.in_\\((?![[(])|\\b(In|inArray)\\((\\w+\\.${KEY}, ?)?${LIST}`,
+);
+const TAKES_LIST = /^(whereIn|in_bulk|findAllById|findAllByIds|selectBatchIds|listByIds|loadMany|(and|(find|findAll|get|delete)By)\w*(Id|Code|Slug|Email|Sn)s?In)$/;
+/** `Arrays.asList(1, 2)` or `["a", "b"]` */
+const WRITTEN_LIST = /^[[(] ?['"\d]|, ?\[ ?['"\d]|asList\(['"\d]/;
+const LIST_IN_SQL = new RegExp(`\\b${KEY}["\`]? ?(= ?ANY ?\\(|(IN|in) ?(\\( ?([$?:]|%s|["'] ?\\+)|%s|\\?|:\\w))`);
+
+/** Calls that ask a database for something, or have it change something. In the browser, `deleteNoteMutation` only sends a request. */
+const QUERIES = /^(?!\w*Mutation$)(find\w*|get|get_object_or_404|get_or_404|filter|filter_by|exclude|where|select|query|update\w*|delete\w*|count|exists|aggregate|list|and)$/;
+const OWNER = '(?:user|owner|author|creator|customer|member|account|tenant|team|org|organization|workspace)';
+const OWNER_FIELD = new RegExp(`(?<!where: \\{ )\\b(${OWNER}(_?[iI][dD])?|created_?[bB]y(_?[iI]d)?)\\b`);
+/** `$1`, `?`, `:id`, `@id` or `%s` */
+const SQL_VALUE = String.raw`[$?:%@][\w({.[\])}]*`;
+
+/** Getting one thing that might not be there */
+const LOOKS_UP = /^(await )?[\w.$?!()[\]]*\b(find|findFirst|findUnique|findOne|findBy\w+|find_by\w*|find_one|get|getItem|get[A-Z]\w*By\w+|first|one_or_none|scalar_one_or_none|fetchone|querySelector|getElementById|match|exec|maybeSingle|selectOne|selectByPrimaryKey|lookup)\(|\.(first|one_or_none|scalar_one_or_none|fetchone|maybeSingle)\(\)$/;
+
+/** Calls that change something that stays */
+const CHANGES = /^(create|update|upsert|delete|insert|save|remove|destroy|bulk_|increment|decrement|increase|decrease|deduct|persist|store|Create|Update|Upsert|Delete|Insert|Save|Remove|Exec)(?!Query|Criteria|Context)/;
+
+/** What only counts once, however often it comes in */
+const ONLY_ONCE = /\b\w*(request|event|message|webhook|delivery|payment|charge|dedupe?)\w*\.?_?([iI][dD]|[kK]ey)\b|\bnonce\b/;
+/** Names that say that something has happened, or is happening right now */
+const IS_DONE = /submitting|saving|sending|loading|pending|processing|running|busy|in_?flight|started|initiali[sz]ed|installed|registered|done|finished|sent|processed|handled|stopped|closed/i;
 
 /* ── Helpers ───────────────────────────────────────────────────────── */
 
@@ -474,6 +660,105 @@ function found(confidence: number, places: readonly (number | { line: number } |
 /** Lines of the function that match, as line numbers of the file */
 function lines(f: Facts, pattern: RegExp): number[] {
   return f.code.split('\n').flatMap((line, i) => (pattern.test(line) ? [f.start + i] : []));
+}
+
+/** The lines of something long that match */
+function insideOf(f: Facts, { line, end }: { line: number; end: number }, pattern: RegExp): number[] {
+  return lines(f, pattern).filter((n) => n >= line && n <= end);
+}
+
+/** The same, or where it starts if what matches goes over several lines */
+function linesIn(f: Facts, place: { line: number; end: number }, pattern: RegExp): number[] {
+  const inside = insideOf(f, place, pattern);
+  return inside.length ? inside : [place.line];
+}
+
+/** Whether a check ends the function when it's true, even if it does something else first */
+function leaves(f: Facts, check: Check): boolean {
+  if (check.then) return check.then === 'return' || check.then === 'throw';
+  return [...f.throws, ...f.returns.map((r) => r.line)].some((line) => line >= check.line && line <= check.end);
+}
+
+/** Both sides of each “is not the same” in a condition */
+function operandsOf(condition: string): [string, string][] {
+  const TERM = String.raw`[\w.$?!()[\]]+`;
+  const signs = [...condition.matchAll(new RegExp(`(${TERM}) ?(?:!==?|<>) ?(${TERM})`, 'g'))];
+  const methods = [...condition.matchAll(new RegExp(`!(?:Objects\\.equals\\()?(${TERM}?)(?:\\.equals\\(|, ?)(${TERM})\\)`, 'g'))];
+  return [...signs, ...methods].map(([, a, b]) => [tidy(a!), tidy(b!)]);
+}
+
+/** `note.userId` for `String(note.userId)` or `note!.userId.toString()` */
+function tidy(term: string): string {
+  return term.replace(/^\(+|\)+$/g, '').replace(/^(String|str|int|Number)\(/, '').replace(/\.(toString|toHexString|valueOf)\(?$/, '').replace(/[?!()]/g, '');
+}
+
+function isOwner(term: string): boolean {
+  return new RegExp(`\\.(get)?(\\w*${OWNER}(_?id)?|created_?by(_?id)?)(\\.(get)?_?id)?$`, 'i').test(term) && !/^(req|request|session|auth|ctx|context|this|self)\b/.test(term);
+}
+
+/** Whoever is asking: `session.user.id`, `currentUser` or just `userId` */
+function isMe(term: string): boolean {
+  return /(^|\.)(\w*(session|auth|viewer|actor|principal|current_?user|login_?user|request)\w*|me|user|user_?id|uid)((\.\w+)*\.(get)?_?(id|uid|sub|pk))?$/i.test(term);
+}
+
+/** `if (isSending) return;`, and then `isSending = true`. Or the same with a status, or the time something was done. */
+function marksAsDone(f: Facts, check: Check): (Assignment | Call)[] {
+  const [, name = '', status] = /^(?:\w+[.?]+)*?(?:get)?(\w+(?:\.current)?)(?:\(\))?(?: ?={2,3} ?(['"][\w-]+['"]|[\w.]*[A-Z][\w.]*))?$/.exec(check.condition) ?? [];
+  const isTime = /(At|_at)$/.test(name);
+  // The type of something says what it is, and not what has happened to it
+  if (!name || /^(type|kind)$/.test(name) || (!status && !isTime && !IS_DONE.test(name))) return [];
+  const value = status ? escape(status) : isTime ? String.raw`(new Date|Date\.now|now|timezone\.now|datetime|time\.Now)\b.*` : '(true|True)';
+  const setter = `set${name.replace(/^is(?=[A-Z])/, '')}`.toLowerCase();
+  return [
+    ...f.sets.filter((s) => s.line > check.line && new RegExp(`(^|\\.)${escape(name)}$`).test(s.target) && new RegExp(`^${value}$`).test(s.value)),
+    ...f.calls.filter(
+      (c) =>
+        c.line > check.line &&
+        ((c.name.toLowerCase().replace(/^setis/, 'set') === setter && new RegExp(`^${value}$`).test(c.args)) || new RegExp(`\\b${escape(name)}['"]?: ?${value}`).test(c.args)),
+    ),
+  ];
+}
+
+function changesSomething({ name, on, args }: Call): boolean {
+  // `note.save()` needs nothing, `createFilter()` only makes something to work with
+  if (CHANGES.test(name)) return args !== '' || /^(save|delete|remove|destroy)$/i.test(name);
+  if (name === 'add') return /session|repository/i.test(on);
+  return /^(exec|query|execute|\$executeRaw)/i.test(name) && /\b(INSERT|UPDATE|DELETE|insert into|update|delete from)\b/.test(args);
+}
+
+/** What a query asks for: the `where` of Prisma, the first object of Mongoose, or named arguments in Python */
+function whereOf(args: string): Map<string, string>[] {
+  const where = /\bwhere: ?(?=\{)/.exec(args);
+  if (where) return [fieldsOf(args.slice(where.index + where[0].length))];
+  return [fieldsOf(args)];
+}
+
+/** `id` and `userId` with their values, for `{ id, userId: user.id }`, `id=id, user=user` or `eq(note.id, id), eq(note.userId, me)` */
+function fieldsOf(text: string): Map<string, string> {
+  const isObject = text.startsWith('{');
+  const fields = new Map<string, string>();
+  let depth = 0;
+  let part = '';
+  const save = () => {
+    const [, name, value] = /^['"]?([\w$]+)['"]?(?: ?[:=] ?(?!=)(.*))?$/.exec(part.trim()) ?? /^(?:eq\()?\w+\.(\w+)(?: ?==|,) ?(.*?)\)?$/.exec(part.trim()) ?? [];
+    if (name && (value || isObject)) fields.set(name, value ?? name);
+    part = '';
+  };
+  for (const letter of isObject ? text.slice(1) : text) {
+    if (depth === 0 && letter === ',') save();
+    else if (depth === 0 && /[}\])]/.test(letter)) break;
+    else {
+      part += letter;
+      depth += /[{[(]/.test(letter) ? 1 : /[}\])]/.test(letter) ? -1 : 0;
+    }
+  }
+  save();
+  return fields;
+}
+
+function hasIdAndOwner(fields: Map<string, string>): boolean {
+  const has = (name: RegExp) => [...fields].some(([field, value]) => name.test(field) && !/^(\{|\[|true$|false$|null$|None$|undefined$)/.test(value));
+  return has(/^(_?id|pk|uuid|slug|code)$/) && has(new RegExp(`^(${OWNER}(_?id)?|created_?by(_?id)?)$`, 'i'));
 }
 
 function lineAt(f: Facts, line: number): string {

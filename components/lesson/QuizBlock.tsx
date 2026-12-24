@@ -10,6 +10,7 @@ import { usePlayer } from '@/components/logic/player-context';
 import { Button } from '@/components/ui/button';
 import { LEVEL_NAMES } from '@/lib/learning/levels';
 import type { Question, Verdict } from '@/lib/learning/types';
+import { inText } from '@/lib/logic/patterns/names';
 import { motionTokens, springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
 import { CodeBlock } from './CodeBlock';
@@ -335,7 +336,7 @@ export function QuizBlock({ questions, answers, isGuest = false, isNextRound = f
                   )}
                   {verdict.outcome === 'right' && verdict.idea && verdict.idea.level > verdict.idea.was && (
                     <p className="mt-2 font-display font-bold leading-snug">
-                      {verdict.idea.name}: now {LEVEL_NAMES[verdict.idea.level].toLowerCase()}
+                      {inText(verdict.idea.name)}: now {LEVEL_NAMES[verdict.idea.level].toLowerCase()}
                     </p>
                   )}
                 </div>
@@ -400,7 +401,7 @@ function FollowUps({ verdict: { outcome, seeAt, idea, problem } }: { verdict: Ve
     // Where there is a player, the idea has been explained on the same page
     !player && wasWrong && idea && (
       <a key="idea" href={`/logic/${idea.id}`} target="_blank" className={style}>
-        More about {idea.name} <ArrowUpRight aria-hidden strokeWidth={3} />
+        More about {inText(idea.name)} <ArrowUpRight aria-hidden strokeWidth={3} />
       </a>
     ),
     wasWrong && problem && (

@@ -172,7 +172,7 @@ const probeTransformer = (withStarts: boolean): ts.TransformerFactory<ts.SourceF
               id,
               undefined,
               undefined,
-              probe('enter', line(node), f.createStringLiteral(functionName(node)), look([...frame.borrowed, ...params])),
+              probe('enter', line(node), f.createStringLiteral(functionName(node)), look([...params, ...frame.borrowed])),
             ),
           ],
           ts.NodeFlags.Const,

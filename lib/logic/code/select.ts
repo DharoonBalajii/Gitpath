@@ -35,6 +35,9 @@ const MAX_LINES = 70;
 export const MIN_CONFIDENCE = 0.4;
 const MAX_PATTERNS = 3;
 
+/** Fetching, waiting and checking are in every project. What it does with the data is its own. */
+const PLUMBING = new Set<PatternId>(['async-steps', 'guard-clauses', 'events', 'error-handling', 'missing-values']);
+
 /** Code that nobody working on the project wrote, or that isn't about what the project does */
 const NOT_THEIRS =
   /(^|\/)(node_modules|vendor|third_party|dist|build|out|coverage|public|static|assets|migrations?|generated|__generated__|__pycache__|\.\w[^/]*|(__)?tests?(__)?|specs?|e2e|__mocks__|fixtures|examples?|stories|components\/ui|venv|env|site-packages)\//i;
@@ -98,9 +101,7 @@ function scoreOf(facts: Facts, matches: Match[]): number {
   const interest = matches[0].confidence + 0.15 * Math.min(2, matches.length - 1);
   // Short enough to take in, long enough to have something in it
   const size = length < 8 ? 0.8 : length <= 40 ? 1 : 1 - (length - 40) / 75;
-  // Fetching, waiting and checking are in every project. What it does with the data is its own.
-  const isPlumbing = matches.every((m) => m.pattern === 'async-steps' || m.pattern === 'guard-clauses' || m.pattern === 'events');
-  return interest * size * (isPlumbing ? 0.7 : 1);
+  return interest * size * (matches.every((m) => PLUMBING.has(m.pattern)) ? 0.7 : 1);
 }
 
 export function toTarget(path: string, language: CodeLanguage, facts: Facts, matches: Match[]): LogicTarget {

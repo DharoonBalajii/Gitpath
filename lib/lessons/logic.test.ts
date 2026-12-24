@@ -29,6 +29,16 @@ const NEEDS_DATABASE = `export async function tally(day: string) {
 }
 `;
 
+const READ_NOTE = `export function readNote(id: number, user: string, notes: Record<number, { owner: string; text: string }>) {
+  const note = notes[id];
+  if (!note) return 'Not found';
+  if (note.owner !== user) {
+    return 'Not found';
+  }
+  return note.text;
+}
+`;
+
 const context: WritingContext = { project: 'ana/votes', userId: 'ana', shareable: true, difficulty: 'BEGINNER' };
 
 async function contentOf(code: string): Promise<LogicContent> {
@@ -136,6 +146,31 @@ describe('a lesson about a function', () => {
     answerWith({ lesson: { steps: [{ from: 3, to: 99, ...step }, { from: 1, to: 3, ...step }, { from: 2, to: 2, ...step }, { from: 5, to: 6, title: 'Empty', text: ' ' }] } });
     const { logic } = await writeLogicLesson(await contentOf(TALLY), context);
     expect(logic!.steps.map((s) => [s.from, s.to])).toEqual([[1, 3], [4, 7]]);
+  });
+});
+
+describe('a function that deals with something that breaks real apps', () => {
+  const calls = [{ call: "readNote(1, 'ana', { 1: { owner: 'ana', text: 'Milk' } })", shows: 'Their own' }, { call: "readNote(1, 'ana', { 1: { owner: 'bo', text: 'Bread' } })", shows: 'Somebody else’s' }];
+
+  it('gets a question about what happens without the lines that do it', async () => {
+    answerWith({ lesson: { idea: 'owner-check', demo: { code: '', calls } } });
+    const { logic, patterns, quizzes } = await writeLogicLesson(await contentOf(READ_NOTE), context);
+    expect(patterns[0]).toBe('owner-check');
+    expect(logic!.demo!.origin).toBe('own');
+    const whatIf = quizzes.find((q) => q.type === 'WHAT_IF')!;
+    expect(whatIf.question).toContain('Someone deletes lines 4 to 6, the whole `if (note.owner !== user)`.');
+    expect(whatIf.correctAnswer).toBe('"Bread"');
+  });
+
+  it('gets that question from the library as well', async () => {
+    const { quizzes } = await basicLogicLesson(await contentOf(READ_NOTE));
+    expect(quizzes.map((q) => q.type)).toEqual(['SPOT_PATTERN', 'PREDICT_OUTPUT', 'NEXT_LINE', 'WHAT_IF']);
+  });
+
+  it('isn’t told that it leaves out something else, which nobody can be sure of', async () => {
+    const [spot] = (await basicLogicLesson(await contentOf(READ_NOTE))).quizzes;
+    const risks = PATTERNS.filter((p) => p.family === 'apps').map((p) => p.name);
+    expect(spot!.options.filter((option) => risks.includes(option))).toEqual([spot!.correctAnswer]);
   });
 });
 

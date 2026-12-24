@@ -38,7 +38,7 @@ export function framesAt({ steps, calls }: Trace, index: number): Frame[] {
 const SHORT = 48;
 
 /** What happened, as a sentence with code in backticks */
-export function describeStep({ calls }: Trace, step: TraceStep): string {
+export function describeStep({ steps, calls }: Trace, step: TraceStep): string {
   const name = calls[step.call]?.name ?? '';
   const value = step.value ?? '';
   const changes = Object.entries(step.vars ?? {});
@@ -63,11 +63,22 @@ export function describeStep({ calls }: Trace, step: TraceStep): string {
       return `${Number(value).toLocaleString('en')} ${value === '1' ? 'millisecond goes' : 'milliseconds go'} by.`;
     case 'return':
       return `${code(name)} gives back ${code(value)}.`;
-    case 'throw':
-      return `${code(name)} stops with an error: ${code(value)}.`;
+    case 'throw': {
+      // It may be caught in the same function, which then goes on
+      const goesOn = steps.slice(steps.indexOf(step) + 1).some((s) => s.call === step.call);
+      return `${code(name)} ${goesOn ? 'runs into' : 'stops with'} an error: ${code(value)}.`;
+    }
     case 'log':
       return `It prints ${code(value)}.`;
   }
+}
+
+/** What the whole call came to. Null if the last step has said so already. */
+export function describeEnd({ steps, outcome }: Trace): string | null {
+  if (outcome.kind !== 'value' || outcome.text === 'undefined') return null;
+  const last = steps.at(-1);
+  if (last?.kind === 'return' && last.value === outcome.text) return null;
+  return `At the end, the call above comes to ${code(outcome.text)}.`;
 }
 
 function sayChanges(changes: [string, string][], verb = 'is now'): string {

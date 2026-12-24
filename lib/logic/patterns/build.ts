@@ -7,6 +7,7 @@ import { findBug } from '../find-bug';
 import { makeRunnable } from '../run/probe';
 import { run } from '../run/sandbox';
 import { makeQuestions, spotPattern, type LogicRun, type PlacedQuestion } from '../questions';
+import type { Edit } from '../run/edits';
 import type { SampleRun } from '../types';
 import { PATTERNS, type Pattern, type PatternId } from './catalogue';
 
@@ -26,9 +27,17 @@ export async function buildPattern(pattern: Pattern): Promise<PatternEntry> {
   }
   const code = { ...runnable, samples };
   const wrong = pattern.example.samples.map((sample) => sample.wrong);
-  const questions = await makeQuestions(code, 5, { wrong });
+  const mistakes = mistakesIn(pattern.example);
+  const questions = await makeQuestions(code, 5, { wrong, mistakes });
   const bug = await findBug(code, questions.find((q) => q.kind === 'WHAT_IF')?.line);
   return { run: code, questions: [...questions, spotPattern(pattern), ...(bug ? [bug] : [])] };
+}
+
+function mistakesIn({ code, mistake }: Pattern['example']): Edit[] {
+  if (!mistake) return [];
+  const { line: before, instead: after = '', meaning } = mistake;
+  const line = code.slice(0, code.indexOf(before)).split('\n').length;
+  return [{ kind: after ? 'swap' : 'missing', line, before, after, code: code.replace(before, () => after), meaning }];
 }
 
 export async function buildBank(): Promise<PatternBank> {

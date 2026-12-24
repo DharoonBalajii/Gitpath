@@ -37,6 +37,30 @@ describe('recognising ideas', () => {
     ['typescript', 'ranges', 'export function lineRuns(lines: number[]) {\n  const runs: { from: number; to: number }[] = [];\n  for (const n of [...new Set(lines)].sort((a, b) => a - b)) {\n    const last = runs[runs.length - 1];\n    if (last && n === last.to + 1) last.to = n;\n    else runs.push({ from: n, to: n });\n  }\n  return runs;\n}\n'],
     ['python', 'ranges', 'def runs(pages):\n    out = []\n    for page in sorted(pages):\n        if out and page == out[-1][1] + 1:\n            out[-1][1] = page\n        else:\n            out.append([page, page])\n    return out\n'],
     ['tsx', 'debounce', 'export function Search() {\n  const timer = useRef<number>();\n  const onType = (text: string) => {\n    clearTimeout(timer.current);\n    timer.current = setTimeout(() => load(text), 300);\n  };\n  return <input onChange={(e) => onType(e.target.value)} />;\n}\n'],
+    ['python', 'batch-loading', 'def with_authors(posts):\n    ids = {post.author_id for post in posts}\n    authors = {user.id: user for user in User.objects.filter(id__in=ids)}\n    return [(post, authors[post.author_id]) for post in posts]\n'],
+    ['java', 'batch-loading', 'class A {\n  List<Order> load(List<Long> ids) {\n    return orders.findAllById(ids);\n  }\n}\n'],
+    ['go', 'batch-loading', 'package main\n\nfunc files(db *sql.DB, entryIDs []int64) (*sql.Rows, error) {\n\tquery := `SELECT id, url FROM files WHERE entry_id = ANY($1)`\n\treturn db.Query(query, pq.Array(entryIDs))\n}\n'],
+    ['python', 'error-handling', 'def settings(path):\n    try:\n        return json.loads(read(path))\n    except FileNotFoundError:\n        return {}\n'],
+    ['java', 'error-handling', 'class A {\n  int port(String text) {\n    try {\n      return Integer.parseInt(text);\n    } catch (NumberFormatException e) {\n      return 8080;\n    }\n  }\n}\n'],
+    ['go', 'error-handling', 'package main\n\nfunc find(id int) (*User, error) {\n\tuser, err := load(id)\n\tif errors.Is(err, sql.ErrNoRows) {\n\t\treturn nil, nil\n\t}\n\treturn user, err\n}\n'],
+    ['python', 'race-condition', 'def ping(code):\n    with transaction.atomic():\n        check = Check.objects.select_for_update().get(code=code)\n        check.pings += 1\n        check.save()\n'],
+    ['java', 'race-condition', 'class A {\n  void add(int n) {\n    synchronized (this) {\n      total += n;\n    }\n  }\n}\n'],
+    ['go', 'race-condition', 'package main\n\nfunc (c *Cache) Set(key string, value int) {\n\tc.mu.Lock()\n\tdefer c.mu.Unlock()\n\tc.items[key] = value\n}\n'],
+    ['tsx', 'race-condition', 'export function Profile({ id }: { id: string }) {\n  const [user, setUser] = useState<User>();\n  useEffect(() => {\n    let isOld = false;\n    load(id).then((found) => {\n      if (!isOld) setUser(found);\n    });\n    return () => {\n      isOld = true;\n    };\n  }, [id]);\n  return <Card user={user} />;\n}\n'],
+    ['python', 'owner-check', 'def remove(request, code):\n    project = get_object_or_404(Project, code=code, owner=request.user)\n    project.delete()\n'],
+    ['java', 'owner-check', 'class A {\n  void delete(Article article, User user) {\n    if (!article.getUserId().equals(user.getId())) {\n      throw new NotAllowed();\n    }\n    articles.remove(article);\n  }\n}\n'],
+    ['go', 'owner-check', 'package main\n\nfunc remove(ctx context.Context, memo *Memo, user *User) error {\n\tif memo.CreatorID != user.ID {\n\t\treturn errDenied\n\t}\n\treturn store.Delete(ctx, memo.ID)\n}\n'],
+    ['python', 'missing-values', 'def reset(email):\n    user = User.objects.filter(email=email).first()\n    if user is None:\n        return "sent"\n    send_link(user)\n    return "sent"\n'],
+    ['java', 'missing-values', 'class A {\n  String nameOf(Long id) {\n    User user = users.selectByPrimaryKey(id);\n    if (user == null) {\n      return "Somebody";\n    }\n    return user.getName();\n  }\n}\n'],
+    ['go', 'missing-values', 'package main\n\nfunc nameOf(id int) string {\n\tuser, ok := users[id]\n\tif !ok {\n\t\treturn "Somebody"\n\t}\n\treturn user.Name\n}\n'],
+    ['python', 'transaction', 'def pay(sender, receiver, amount):\n    with transaction.atomic():\n        sender.balance -= amount\n        sender.save()\n        receiver.balance += amount\n        receiver.save()\n'],
+    ['java', 'transaction', 'class A {\n  @Transactional\n  public void order(Order order) {\n    orders.save(order);\n    stock.decreaseBy(order.getAmount());\n  }\n}\n'],
+    ['go', 'transaction', 'package main\n\nfunc create(db *sql.DB, user User) error {\n\ttx, err := db.Begin()\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer tx.Rollback()\n\tif _, err := tx.Exec(`INSERT INTO users (name) VALUES ($1)`, user.Name); err != nil {\n\t\treturn err\n\t}\n\tif _, err := tx.Exec(`INSERT INTO settings (name) VALUES ($1)`, user.Name); err != nil {\n\t\treturn err\n\t}\n\treturn tx.Commit()\n}\n'],
+    ['python', 'idempotency', 'def send_invoice(invoice):\n    if invoice.sent_at:\n        return\n    deliver(invoice)\n    invoice.sent_at = timezone.now()\n    invoice.save()\n'],
+    ['go', 'idempotency', 'package main\n\nfunc star(db *sql.DB, userID, postID int64) error {\n\t_, err := db.Exec(`INSERT INTO stars (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, userID, postID)\n\treturn err\n}\n'],
+    ['python', 'pagination', 'def items(session, page, size):\n    query = select(Item).order_by(Item.id)\n    return session.exec(query.offset((page - 1) * size).limit(size)).all()\n'],
+    ['java', 'pagination', 'class A {\n  List<Product> list(int page, int size) {\n    PageHelper.startPage(page, size);\n    return products.selectAll();\n  }\n}\n'],
+    ['go', 'pagination', 'package main\n\nfunc list(db *sql.DB, limit, offset int) (*sql.Rows, error) {\n\treturn db.Query(`SELECT id, title FROM posts ORDER BY id LIMIT $1 OFFSET $2`, limit, offset)\n}\n'],
   ];
   it.each(elsewhere)('in %s: %s', async (language, pattern, code) => {
     const found = await detect(code, language);
@@ -70,6 +94,38 @@ describe('recognising ideas', () => {
     ['typescript', 'state-machine', 'picking an answer for a type', 'function statusOf(type: string) {\n  switch (type) {\n    case "missing": return 404;\n    case "forbidden": return 403;\n    default: return 500;\n  }\n}\n'],
     ['typescript', 'running-total', 'putting a text together', 'function join(parts: string[]) {\n  return parts.reduce((text, part) => text + part, "");\n}\n'],
     ['go', 'best-so-far', 'cutting something shorter', 'package main\n\nfunc walk(path string) string {\n\tfor {\n\t\ti := next(path)\n\t\tif i < len(path) {\n\t\t\tpath = path[i:]\n\t\t\tcontinue\n\t\t}\n\t\treturn path\n\t}\n}\n'],
+    ['typescript', 'batch-loading', 'asking once for each item', 'async function authors(posts: Post[]) {\n  const names = [];\n  for (const post of posts) {\n    const user = await db.user.findUnique({ where: { id: post.userId } });\n    names.push(user?.name);\n  }\n  return names;\n}\n'],
+    ['typescript', 'batch-loading', 'picking by a few kinds', 'async function open(teamId: string) {\n  return db.invoice.findMany({ where: { teamId, status: { in: ["SENT", "LATE"] } } });\n}\n'],
+    ['python', 'batch-loading', 'one thing and what belongs to it', 'def details(code):\n    check = Check.objects.select_related("project").get(code=code)\n    return check.project.name\n'],
+    ['typescript', 'error-handling', 'swallowing an error', 'async function warmUp() {\n  try {\n    await load();\n  } catch {}\n}\n'],
+    ['typescript', 'error-handling', 'only writing an error down', 'async function track(event: string) {\n  try {\n    await send(event);\n  } catch (error) {\n    console.error(error);\n  }\n}\n'],
+    ['typescript', 'error-handling', 'passing on the same error', 'async function save(user: User) {\n  try {\n    await db.user.create({ data: user });\n  } catch (error) {\n    throw error;\n  }\n}\n'],
+    ['go', 'error-handling', 'what every Go function does', 'package main\n\nfunc title(id int) (string, error) {\n\tpost, err := load(id)\n\tif err != nil {\n\t\treturn "", err\n\t}\n\treturn post.Title, nil\n}\n'],
+    ['typescript', 'race-condition', 'a counter in a loop', 'async function firstOf(urls: string[]) {\n  let i = 0;\n  for (const url of urls) {\n    i++;\n    const page = await fetch(url);\n    if (i === 1) return page;\n  }\n}\n'],
+    ['typescript', 'race-condition', 'a time limit', 'async function load(url: string) {\n  const controller = new AbortController();\n  const timer = setTimeout(() => controller.abort(), 5000);\n  const response = await fetch(url, { signal: controller.signal });\n  clearTimeout(timer);\n  return response.json();\n}\n'],
+    ['go', 'race-condition', 'a limit on how many run at once', 'package main\n\nfunc run(ctx context.Context, seats *semaphore.Weighted) error {\n\tif err := seats.Acquire(ctx, 1); err != nil {\n\t\treturn err\n\t}\n\tdefer seats.Release(1)\n\treturn work(ctx)\n}\n'],
+    ['typescript', 'owner-check', 'looking up whoever is signed in', 'async function profile(userId: string) {\n  return db.user.findUnique({ where: { id: userId } });\n}\n'],
+    ['typescript', 'owner-check', 'a list of their own things', 'async function recent(user: User) {\n  return db.select().from(logs).where(eq(logs.userId, user.id)).limit(10);\n}\n'],
+    ['typescript', 'owner-check', 'writing down who made it', 'async function create(title: string, id: string) {\n  return db.post.create({ data: { title, author: { connect: { id } } } });\n}\n'],
+    ['javascript', 'owner-check', 'taking back all of one kind', 'async function signOut(user) {\n  await Token.deleteMany({ user, type: "refresh" });\n}\n'],
+    ['typescript', 'owner-check', 'keeping people from removing themselves', 'async function removeMember(userId: string, me: User) {\n  if (userId === me.id) return "You can’t remove yourself";\n  await db.member.delete({ where: { id: userId } });\n}\n'],
+    ['javascript', 'missing-values', 'checking what somebody filled in', 'function rename(title) {\n  if (!title) throw new Error("A title, please");\n  save(title);\n}\n'],
+    ['javascript', 'missing-values', 'doing something if there is more', 'function log(text, ...args) {\n  if (args.length) text += args.join(" ");\n  console.log(text);\n}\n'],
+    ['javascript', 'missing-values', 'one setting that may be left out', 'function connect(options) {\n  const port = options.port ?? 5432;\n  return open(options.host, port);\n}\n'],
+    ['typescript', 'transaction', 'only reading', 'async function page(skip: number) {\n  return db.$transaction([db.post.findMany({ skip, take: 20 }), db.post.count()]);\n}\n'],
+    ['java', 'transaction', 'only reading', 'class A {\n  @Transactional(readOnly = true)\n  public Page load(Long id) {\n    return new Page(posts.findById(id), comments.findByPostId(id));\n  }\n}\n'],
+    ['go', 'transaction', 'only reading', 'package main\n\nfunc stats(db *sql.DB) error {\n\ttx, err := db.Begin()\n\tif err != nil {\n\t\treturn err\n\t}\n\ttx.QueryRow(`SELECT count(*) FROM users`)\n\ttx.QueryRow(`SELECT count(*) FROM posts`)\n\treturn tx.Commit()\n}\n'],
+    ['python', 'transaction', 'a single change', 'def rename(project, name):\n    with transaction.atomic():\n        project.name = name\n        project.save()\n'],
+    ['typescript', 'idempotency', 'a name that is taken', 'async function signUp(email: string) {\n  const existing = await db.user.findUnique({ where: { email } });\n  if (existing) throw new Error("That email is taken");\n  return db.user.create({ data: { email } });\n}\n'],
+    ['python', 'idempotency', 'making it if it isn’t there', 'def tokens_left(user):\n    bucket, created = Bucket.objects.get_or_create(user=user)\n    return bucket.left\n'],
+    ['typescript', 'pagination', 'only the first few', 'async function newest() {\n  return db.post.findMany({ orderBy: { createdAt: "desc" }, take: 10 });\n}\n'],
+    ['javascript', 'pagination', 'a piece of a text', 'function quote(text, start, end) {\n  const piece = text.slice(start, end);\n  return "“" + piece + "”";\n}\n'],
+    ['go', 'race-condition', 'a text that says “synchronized”', 'package main\n\nfunc title(p Payload) string {\n\ttext := "Pull request synchronized: " + p.Title\n\treturn text\n}\n'],
+    ['typescript', 'idempotency', 'a cache', 'function colors(code: string) {\n  const cached = tokensCache.get(code);\n  if (cached) {\n    return cached;\n  }\n  const tokens = paint(code);\n  tokensCache.set(code, tokens);\n  listeners.add(code);\n  return tokens;\n}\n'],
+    ['typescript', 'idempotency', 'a shape that is on the page already', 'function shapeOf(group: Group, id: string) {\n  const existing = group.findOne("#" + id);\n  if (existing) {\n    return existing;\n  }\n  const shape = new Shape({ id });\n  group.add(shape);\n  return shape;\n}\n'],
+    ['typescript', 'idempotency', 'the type of a message', 'function next(meta: Meta, state: State) {\n  if (meta.type === "clear") {\n    return null;\n  }\n  return state.setMeta(KEY, { type: "clear" });\n}\n'],
+    ['typescript', 'owner-check', 'a request that the browser sends', 'async function remove(token: Token, team: Team) {\n  await deleteTokenMutation({ id: token.id, teamId: team.id });\n  toast("Token deleted");\n}\n'],
+    ['python', 'batch-loading', 'a list that never changes', 'def open_tokens(user):\n    return Token.objects.filter(user=user, code__in=OPEN_CODES)\n'],
   ];
   it.each(NOT)('in %s, doesn’t see %s in %s', async (language, pattern, _what, code) => {
     expect(await ideasIn(code, language)).not.toContain(pattern);
@@ -88,9 +144,29 @@ describe('recognising ideas', () => {
     ['typescript', 'events', 'telling each observer', 'function tell(observers: Observer[], change: Change) {\n  observers.forEach((observer) => {\n    observer.update(change);\n  });\n}\n'],
     ['javascript', 'remainders', 'taking off one digit at a time', 'function digits(n) {\n  const all = [];\n  while (n > 0) {\n    all.unshift(n % 10);\n    n = Math.floor(n / 10);\n  }\n  return all;\n}\n'],
     ['python', 'remainders', 'hours and minutes', 'def clock(minutes):\n    hours, rest = divmod(minutes, 60)\n    return f"{hours}:{rest:02}"\n'],
+    ['typescript', 'batch-loading', 'what belongs to each item, in the same query', 'async function posts() {\n  return db.post.findMany({\n    orderBy: { createdAt: "desc" },\n    include: { author: true },\n  });\n}\n'],
+    ['typescript', 'error-handling', 'a server that says no', 'async function load(url: string) {\n  const response = await fetch(url);\n  if (!response.ok) {\n    throw new Error("No luck: " + response.status);\n  }\n  return response.json();\n}\n'],
+    ['typescript', 'error-handling', 'an error for the person to see', 'async function save(form: FormData) {\n  try {\n    await send(form);\n  } catch (error) {\n    setError("That didn’t work. Your text is still here.");\n  } finally {\n    setSaving(false);\n  }\n}\n'],
+    ['typescript', 'race-condition', 'calling off the search before', 'let controller: AbortController | undefined;\n\nexport async function search(text: string) {\n  controller?.abort();\n  controller = new AbortController();\n  const response = await fetch("/search?q=" + text, { signal: controller.signal });\n  return response.json();\n}\n'],
+    ['typescript', 'race-condition', 'a number that the database counts up', 'async function like(id: string) {\n  await db.post.update({ where: { id }, data: { likes: { increment: 1 } } });\n}\n'],
+    ['typescript', 'owner-check', 'the owner in the query', 'async function remove(id: string, user: User) {\n  return db.note.deleteMany({ where: { id, userId: user.id } });\n}\n'],
+    ['typescript', 'owner-check', 'the owner in the query of Supabase', 'async function read(id: string, user: User) {\n  return supabase.from("notes").select("*").eq("id", id).eq("user_id", user.id).single();\n}\n'],
+    ['python', 'owner-check', 'the owner in SQL', 'def remove(cursor, note_id, user_id):\n    cursor.execute("DELETE FROM notes WHERE id = %s AND user_id = %s", (note_id, user_id))\n'],
+    ['typescript', 'missing-values', 'an empty list', 'function average(numbers: number[]) {\n  if (numbers.length === 0) return null;\n  return total(numbers) / numbers.length;\n}\n'],
+    ['typescript', 'missing-values', 'something that may not be there on the way', 'function lastOrder(user?: User) {\n  const order = user?.orders?.at(-1);\n  if (!order) return "Nothing yet";\n  return order.title;\n}\n'],
+    ['typescript', 'transaction', 'a list of changes', 'async function accept(invite: Invite, userId: string) {\n  await db.$transaction([\n    db.member.create({ data: { teamId: invite.teamId, userId } }),\n    db.invite.delete({ where: { id: invite.id } }),\n  ]);\n}\n'],
+    ['typescript', 'idempotency', 'a message that comes in again', 'async function onPayment(event: Stripe.Event) {\n  const known = await db.event.findUnique({ where: { eventId: event.id } });\n  if (known) return;\n  await db.event.create({ data: { eventId: event.id } });\n  await giveAccess(event);\n}\n'],
+    ['typescript', 'idempotency', 'a button that is pressed twice', 'async function submit() {\n  if (isSending) return;\n  setIsSending(true);\n  await send(form);\n  setIsSending(false);\n}\n'],
+    ['typescript', 'pagination', 'a cursor', 'async function messages(cursor?: string) {\n  const rows = await db.message.findMany({ take: 21, cursor: cursor ? { id: cursor } : undefined });\n  const nextCursor = rows.length > 20 ? rows.pop()!.id : null;\n  return { rows, nextCursor };\n}\n'],
   ];
   it.each(ALSO)('in %s, sees %s in %s', async (language, pattern, _what, code) => {
     expect(await ideasIn(code, language)).toContain(pattern);
+  });
+
+  it('says nothing about what code leaves out, because it can’t know whether it should be there', async () => {
+    const risky = 'async function read(id: string) {\n  const note = await db.note.findUnique({ where: { id } });\n  for (const tag of note.tags) {\n    try {\n      await db.tag.update({ where: { id: tag }, data: { uses: tag.uses + 1 } });\n    } catch {}\n  }\n  return note.text;\n}\n';
+    const risks = PATTERNS.filter((p) => p.family === 'apps').map((p) => p.id);
+    expect((await ideasIn(risky, 'typescript')).filter((id) => risks.includes(id))).toEqual([]);
   });
 
   it('shows the line of the call in a chain, and not where the chain starts', async () => {
