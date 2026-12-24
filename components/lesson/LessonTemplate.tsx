@@ -1,308 +1,304 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {
-  BookOpen, Code2, Network, Lightbulb, HelpCircle, Wrench, Clock, Zap, Signal,
-  Check, AlertTriangle, Sparkles, ArrowRight, FileCode2, CheckCircle2,
-} from 'lucide-react';
-import type { GeneratedLesson } from '@/lib/types/index';
+import { Check, X } from 'lucide-react';
+import { Reveal } from '@/components/Reveal';
+import { AskTutorButton } from '@/components/tutor/AskTutorButton';
+import type { Question } from '@/lib/learning/types';
+import type { FlowStep } from '@/lib/lessons/types';
+import type { LineColor } from '@/lib/line/colors';
+import type { ArchitecturalDecision, GeneratedLesson } from '@/lib/types/index';
+import { cn } from '@/lib/utils/cn';
+import { isUnwritten, withoutTitle } from '@/lib/utils/lesson-content';
+import { Analogy } from './Analogy';
 import { CodeWalkthrough } from './CodeWalkthrough';
-import { QuizBlock } from './QuizBlock';
 import { ConceptMapDesigns } from './ConceptMapDesigns';
+import { FlowLine } from './FlowLine';
+import { InlineCode } from './InlineCode';
 import { LearnMore } from './LearnMore';
+import { LessonEnd, type NextStep } from './LessonEnd';
+import { Files, LessonFrame, Section } from './LessonFrame';
+import { MarkdownCode } from './MarkdownCode';
+import type { KnownAnswers } from './quiz-marking';
 
-type Lesson = GeneratedLesson & {
-  moduleTitle?: string;
-  courseTitle?: string;
-  lessonId?: string;
-  quizIds?: string[];
-  nextLessonId?: string;
-  courseId?: string;
-};
-
-const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: BookOpen },
-  { id: 'code', label: 'Code walkthrough', icon: Code2 },
-  { id: 'map', label: 'Concept map', icon: Network },
-  { id: 'deepdive', label: 'Deep dive', icon: Lightbulb },
-  { id: 'quiz', label: 'Quiz', icon: HelpCircle },
-  { id: 'practice', label: 'Practice', icon: Wrench },
-] as const;
-
-const DIFFICULTY: Record<string, string> = {
-  BEGINNER: 'text-emerald-500 bg-emerald-500/10',
-  INTERMEDIATE: 'text-amber-500 bg-amber-500/10',
-  ADVANCED: 'text-rose-500 bg-rose-500/10',
-};
-
-const md = {
-  p: (p: { children?: React.ReactNode }) => <p className="mb-3 leading-relaxed text-muted-foreground">{p.children}</p>,
-  strong: (p: { children?: React.ReactNode }) => <strong className="font-semibold text-foreground">{p.children}</strong>,
-  code: (p: { children?: React.ReactNode }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{p.children}</code>,
-  ul: (p: { children?: React.ReactNode }) => <ul className="mb-3 list-disc space-y-1 pl-5 text-muted-foreground">{p.children}</ul>,
-  li: (p: { children?: React.ReactNode }) => <li className="leading-relaxed">{p.children}</li>,
-};
-
-function Markdown({ children }: { children: string }) {
-  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={md}>{children}</ReactMarkdown>;
+interface LessonTemplateProps {
+  lesson: Omit<GeneratedLesson, 'quizzes'> & { moduleTitle?: string; lessonId?: string; flow?: FlowStep[] };
+  questions: Question[];
+  /** The right answers, in the demo */
+  answers?: KnownAnswers;
+  /** The colour of this lesson's module */
+  line: LineColor;
+  /** Where this is in the course, such as "Lesson 3 of 10" */
+  position?: string;
+  /** Finished on an earlier visit */
+  done?: boolean;
+  /** The only lesson left to do in its course */
+  completesCourse?: boolean;
+  next: NextStep;
 }
 
-export function LessonTemplate({ lesson }: { lesson: Lesson }) {
-  const router = useRouter();
-  const [active, setActive] = useState('overview');
-  const [progress, setProgress] = useState(0);
-  const [completed, setCompleted] = useState(false);
-  const [earnedXp, setEarnedXp] = useState(0);
-  const refs = useRef<Record<string, HTMLElement | null>>({});
+/** A lesson about how files work together. Sections with nothing in them are left out. */
+export function LessonTemplate({
+  lesson, questions, answers, line, position, done = false, completesCourse = false, next,
+}: LessonTemplateProps) {
+  const unwritten = isUnwritten(lesson.explanation);
+  const { codeSnippets, conceptsCovered, architecturalDecisions, bestPractices, commonMistakes, flow = [] } = lesson;
 
-  useEffect(() => {
-    const onScroll = () => {
-      const h = document.documentElement;
-      const max = h.scrollHeight - h.clientHeight;
-      setProgress(max > 0 ? Math.min(100, (h.scrollTop / max) * 100) : 0);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (visible?.target.id) setActive(visible.target.id);
-      },
-      { rootMargin: '-20% 0px -65% 0px', threshold: [0.1, 0.5] },
-    );
-    SECTIONS.forEach((s) => { const el = refs.current[s.id]; if (el) observer.observe(el); });
-    return () => { window.removeEventListener('scroll', onScroll); observer.disconnect(); };
-  }, []);
-
-  const scrollTo = (id: string) => refs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const setRef = (id: string) => (el: HTMLElement | null) => { refs.current[id] = el; };
-
-  const handleQuizComplete = async (xp: number) => {
-    setEarnedXp(xp);
-    setCompleted(true);
-    if (lesson.lessonId) {
-      try {
-        await fetch('/api/progress/complete-lesson', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lessonId: lesson.lessonId, quizXp: xp }),
-        });
-      } catch {
-        // non-fatal
-      }
-    }
+  const has = {
+    code: codeSnippets.length > 0,
+    // One concept isn't a map
+    map: conceptsCovered.length > 1,
+    deepDive: architecturalDecisions.length + bestPractices.length + commonMistakes.length > 0,
+    practice: !unwritten && lesson.practiceTask !== '',
+    recap: !unwritten && (lesson.summary !== '' || lesson.keyTakeaways.length > 0),
+    quiz: questions.length > 0,
   };
-
-  const goNext = () => {
-    if (lesson.nextLessonId && lesson.courseId) {
-      router.push(`/learn/${lesson.courseId}/lesson/${lesson.nextLessonId}`);
-    } else if (lesson.courseId) {
-      router.push(`/learn/${lesson.courseId}`);
-    }
-  };
+  const sections = [
+    { id: 'overview', label: 'Overview', show: true },
+    { id: 'flow', label: 'Step by step', show: flow.length > 0 },
+    { id: 'code', label: 'The code', show: has.code },
+    { id: 'map', label: 'Concept map', show: has.map },
+    { id: 'deep-dive', label: 'Deep dive', show: has.deepDive },
+    { id: 'practice', label: 'Practice', show: has.practice },
+    { id: 'recap', label: 'Recap', show: has.recap },
+    { id: 'quiz', label: 'Quiz', show: has.quiz },
+    { id: 'finish', label: 'Finish', show: true },
+  ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      {/* reading progress */}
-      <div className="fixed inset-x-0 top-0 z-50 h-1 bg-transparent">
-        <div className="h-full accent-gradient-bg transition-[width] duration-150" style={{ width: `${progress}%` }} />
-      </div>
-
-      <div className="mx-auto flex max-w-6xl gap-10 px-6 py-10">
-        {/* sticky TOC */}
-        <aside className="hidden w-52 flex-shrink-0 lg:block">
-          <div className="sticky top-10 space-y-1">
-            <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">On this page</p>
-            {SECTIONS.map((s) => {
-              const isActive = active === s.id;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => scrollTo(s.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
-                    isActive ? 'bg-gradient-to-r from-brand-indigo/15 to-brand-violet/10 font-medium text-brand-indigo dark:text-white' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-                  }`}
-                >
-                  <s.icon className="h-4 w-4" />
-                  {s.label}
-                </button>
-              );
-            })}
+    <LessonFrame heading={lesson} line={line} position={position} done={done} sections={sections}>
+      <section id="overview" aria-labelledby="overview-title">
+        {unwritten ? (
+          <div className="rounded-2xl border-2 border-dashed border-input p-6 sm:p-8">
+            <h2 id="overview-title" className="display-sm">
+              This lesson hasn&rsquo;t been written
+            </h2>
+            <p className="mt-2 text-lg leading-relaxed text-muted-foreground">
+              The generator couldn&rsquo;t finish it when the course was made. You can still look up what it
+              was going to cover, then carry on along the line.
+            </p>
+            {lesson.relatedFiles.length > 0 && <Files title="Files it covers" files={lesson.relatedFiles} />}
+            <AskTutorButton className="mt-6" />
           </div>
-        </aside>
-
-        {/* content */}
-        <main className="min-w-0 flex-1 space-y-12">
-          {/* header */}
-          <header>
-            <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-              {lesson.courseTitle && <span>{lesson.courseTitle}</span>}
-              {lesson.moduleTitle && <><span>·</span><span>{lesson.moduleTitle}</span></>}
+        ) : (
+          <>
+            <h2 id="overview-title" className="display-md">
+              Overview
+            </h2>
+            <div className="lesson-text mt-4">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdown}>
+                {withoutTitle(lesson.explanation, lesson.title)}
+              </ReactMarkdown>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{lesson.title}</h1>
-            <p className="mt-3 max-w-2xl text-lg text-muted-foreground">{lesson.description}</p>
-            <div className="mt-5 flex flex-wrap items-center gap-2.5 text-sm">
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${DIFFICULTY[lesson.difficulty] ?? 'bg-muted text-muted-foreground'}`}>
-                <Signal className="h-3.5 w-3.5" /> {lesson.difficulty.toLowerCase()}
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-muted-foreground"><Clock className="h-3.5 w-3.5" /> {lesson.estimatedMinutes} min</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 font-medium text-amber-500"><Zap className="h-3.5 w-3.5" /> {lesson.xpReward} XP</span>
+            {lesson.realWorldAnalogy && <Analogy>{lesson.realWorldAnalogy}</Analogy>}
+          </>
+        )}
+
+        {conceptsCovered.length > 0 && (
+          <div className="mt-8">
+            <h3 className="font-display text-lg font-semibold">Concepts in this lesson</h3>
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              {conceptsCovered.map((concept) => (
+                <LearnMore key={concept} concept={concept} />
+              ))}
             </div>
-          </header>
+          </div>
+        )}
+      </section>
 
-          {/* overview */}
-          <section ref={setRef('overview')} id="overview" className="scroll-mt-20">
-            <SectionTitle icon={BookOpen} title="Overview" />
-            <div className="rounded-2xl border border-border bg-card p-6">
-              <Markdown>{lesson.explanation}</Markdown>
-              {lesson.conceptsCovered.length > 0 && (
-                <div className="mt-5">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Concepts covered</p>
-                  <div className="flex flex-wrap gap-2">
-                    {lesson.conceptsCovered.map((c) => (
-                      <LearnMore key={c} concept={c} />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
+      {flow.length > 0 && (
+        <Section id="flow" title="Step by step" intro="What is passed on, from start to end.">
+          <FlowLine steps={flow} />
+        </Section>
+      )}
 
-          {/* code walkthrough */}
-          <section ref={setRef('code')} id="code" className="scroll-mt-20">
-            <SectionTitle icon={Code2} title="Code walkthrough" subtitle="Read the actual file — stacked or step-by-step" />
-            <CodeWalkthrough snippets={lesson.codeSnippets} />
-          </section>
+      {has.code && (
+        <Section
+          id="code"
+          title="The code"
+          intro={`Straight from the repository${codeSnippets.some((s) => s.highlight?.length) ? ', with the lines that matter marked' : ''}.`}
+        >
+          <CodeWalkthrough snippets={codeSnippets} />
+        </Section>
+      )}
 
-          {/* concept map */}
-          <section ref={setRef('map')} id="map" className="scroll-mt-20">
-            <SectionTitle icon={Network} title="Concept map" subtitle="Switch between three views of how the ideas connect" />
-            <ConceptMapDesigns center={lesson.title} concepts={lesson.conceptsCovered} />
-          </section>
+      {has.map && (
+        <Section id="map" title="Concept map" intro="How the ideas in this lesson branch out. Pick one to read about it.">
+          <ConceptMapDesigns concepts={conceptsCovered} />
+        </Section>
+      )}
 
-          {/* deep dive */}
-          <section ref={setRef('deepdive')} id="deepdive" className="scroll-mt-20 space-y-5">
-            <SectionTitle icon={Lightbulb} title="Deep dive" />
-
-            {lesson.realWorldAnalogy && (
-              <div className="rounded-2xl border border-brand-cyan/30 bg-brand-cyan/5 p-5">
-                <p className="mb-1.5 flex items-center gap-2 font-semibold text-brand-cyan"><Sparkles className="h-4 w-4" /> Real-world analogy</p>
-                <p className="text-muted-foreground">{lesson.realWorldAnalogy}</p>
-              </div>
-            )}
-
-            {lesson.keyTakeaways.length > 0 && (
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <p className="mb-3 font-semibold">Key takeaways</p>
-                <ul className="space-y-2">
-                  {lesson.keyTakeaways.map((t, i) => (
-                    <li key={i} className="flex gap-2.5 text-sm text-muted-foreground">
-                      <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" /> {t}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              {lesson.bestPractices.length > 0 && (
-                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5">
-                  <p className="mb-3 flex items-center gap-2 font-semibold text-emerald-500"><Check className="h-4 w-4" /> Best practices</p>
-                  <ul className="space-y-2 text-sm text-muted-foreground">
-                    {lesson.bestPractices.map((b, i) => <li key={i}>• {b}</li>)}
-                  </ul>
-                </div>
-              )}
-              {lesson.commonMistakes.length > 0 && (
-                <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-5">
-                  <p className="mb-3 flex items-center gap-2 font-semibold text-rose-500"><AlertTriangle className="h-4 w-4" /> Common mistakes</p>
-                  <ul className="space-y-2 text-sm text-muted-foreground">
-                    {lesson.commonMistakes.map((m, i) => <li key={i}>• {m}</li>)}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            {lesson.architecturalDecisions.map((d, i) => (
-              <div key={i} className="rounded-2xl border border-border bg-card p-5">
-                <p className="mb-2 font-semibold">Why: {d.decision}</p>
-                <p className="mb-3 text-sm text-muted-foreground">{d.rationale}</p>
-                <div className="grid gap-3 text-xs sm:grid-cols-2">
-                  <div><span className="font-medium text-foreground">Alternatives</span><ul className="mt-1 space-y-1 text-muted-foreground">{d.alternatives.map((a, j) => <li key={j}>• {a}</li>)}</ul></div>
-                  <div><span className="font-medium text-foreground">Trade-offs</span><ul className="mt-1 space-y-1 text-muted-foreground">{d.tradeoffs.map((t, j) => <li key={j}>• {t}</li>)}</ul></div>
-                </div>
-              </div>
+      {has.deepDive && (
+        <Section id="deep-dive" title="Deep dive">
+          <div className="space-y-5">
+            {architecturalDecisions.map((decision) => (
+              <Reveal key={decision.decision}>
+                <Decision {...decision} />
+              </Reveal>
             ))}
-          </section>
-
-          {/* quiz */}
-          <section ref={setRef('quiz')} id="quiz" className="scroll-mt-20">
-            <SectionTitle icon={HelpCircle} title="Check your understanding" subtitle="Answer to earn XP" />
-            <QuizBlock
-              quizzes={lesson.quizzes}
-              quizIds={lesson.quizIds}
-              onComplete={handleQuizComplete}
-            />
-          </section>
-
-          {/* practice */}
-          <section ref={setRef('practice')} id="practice" className="scroll-mt-20 space-y-5">
-            <SectionTitle icon={Wrench} title="Build it yourself" />
-            <div className="rounded-2xl border border-border bg-card p-5">
-              <p className="text-muted-foreground">{lesson.practiceTask}</p>
-            </div>
-
-            {lesson.relatedFiles.length > 0 && (
-              <div>
-                <p className="mb-2 text-sm font-medium text-muted-foreground">Related files</p>
-                <div className="flex flex-wrap gap-2">
-                  {lesson.relatedFiles.map((f) => (
-                    <span key={f} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
-                      <FileCode2 className="h-3.5 w-3.5" /> {f}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* completion */}
-            <div className={`rounded-2xl border p-6 text-center transition-all ${completed ? 'border-emerald-500/40 bg-emerald-500/5' : 'gradient-border glass-card'}`}>
-              {completed ? (
-                <>
-                  <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-500" />
-                  <p className="font-semibold">Lesson complete — +{earnedXp + lesson.xpReward} XP earned!</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Concepts added to your profile.</p>
-                </>
-              ) : (
-                <p className="text-muted-foreground">Finish the quiz above to complete this lesson.</p>
+            <div
+              className={cn(
+                'grid gap-5',
+                bestPractices.length > 0 && commonMistakes.length > 0 && 'sm:grid-cols-2',
               )}
-              <button
-                onClick={goNext}
-                disabled={!lesson.nextLessonId && !lesson.courseId}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg accent-gradient-bg px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-violet/25 transition-all hover:opacity-90 disabled:opacity-40"
-              >
-                {lesson.nextLessonId ? 'Next lesson' : 'Back to course'} <ArrowRight className="h-4 w-4" />
-              </button>
+            >
+              {bestPractices.length > 0 && <Tips title="Best practices" kind="do" items={bestPractices} />}
+              {commonMistakes.length > 0 && <Tips title="Common mistakes" kind="avoid" items={commonMistakes} />}
             </div>
-          </section>
-        </main>
+          </div>
+        </Section>
+      )}
+
+      {has.practice && (
+        <Section id="practice" title="Practice">
+          <Reveal className="panel p-6 sm:p-7">
+            <p className="text-lg leading-relaxed">
+              <InlineCode>{lesson.practiceTask}</InlineCode>
+            </p>
+            {lesson.relatedFiles.length > 0 && <Files title="Files to look at" files={lesson.relatedFiles} />}
+          </Reveal>
+        </Section>
+      )}
+
+      {has.recap && (
+        <Section id="recap" title="Recap">
+          {lesson.summary && (
+            <p className="text-lg leading-relaxed">
+              <InlineCode>{lesson.summary}</InlineCode>
+            </p>
+          )}
+          {lesson.keyTakeaways.length > 0 && <Takeaways items={lesson.keyTakeaways} />}
+        </Section>
+      )}
+
+      <LessonEnd
+        lessonId={lesson.lessonId}
+        xpReward={lesson.xpReward}
+        questions={questions}
+        answers={answers}
+        line={line}
+        alreadyDone={done}
+        completesCourse={completesCourse}
+        next={next}
+      />
+    </LessonFrame>
+  );
+}
+
+/** What was chosen runs straight on. What wasn't forks off to nowhere. */
+function Decision({ decision, rationale, alternatives, tradeoffs }: ArchitecturalDecision) {
+  return (
+    <div className="panel p-6 sm:p-7">
+      <div className="relative pl-10">
+        <span aria-hidden className="absolute bottom-0 left-[7px] top-3 w-2.5 bg-line" />
+        <span
+          aria-hidden
+          className="absolute left-0 top-0.5 h-6 w-6 rounded-full border-[5px] border-line bg-[hsl(var(--stop))]"
+        />
+        <h3 className="display-sm">
+          <InlineCode>{decision}</InlineCode>
+        </h3>
+        {rationale && (
+          <p className="mt-2 text-[1.0625rem] leading-relaxed text-muted-foreground">
+            <InlineCode>{rationale}</InlineCode>
+          </p>
+        )}
+        {alternatives.length > 0 && (
+          <>
+            <p className="mt-6 font-display font-semibold">Instead of</p>
+            <ul className="mt-2 space-y-3 pb-1">
+              {alternatives.map((alternative) => (
+                <li key={alternative} className="relative pl-7 leading-snug text-muted-foreground">
+                  <span
+                    aria-hidden
+                    className="absolute -left-[23px] -top-3 h-[26px] w-[34px] rounded-bl-2xl border-b-[6px] border-l-[6px] border-track"
+                  />
+                  <span
+                    aria-hidden
+                    className="absolute left-0 top-0.5 h-[18px] w-[18px] rounded-full border-4 border-track bg-card"
+                  />
+                  <InlineCode>{alternative}</InlineCode>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
+      {tradeoffs.length > 0 && (
+        <div className="relative pl-10">
+          <span aria-hidden className="absolute left-[7px] top-0 h-[calc(1.5rem+12px)] w-2.5 bg-line" />
+          <span
+            aria-hidden
+            className="absolute left-0 top-6 h-6 w-6 rounded-full border-[5px] border-line bg-[hsl(var(--stop))]"
+          />
+          <p className="pt-6 font-display font-semibold">Trade-offs</p>
+          <ul className="mt-2 space-y-1.5 leading-snug text-muted-foreground">
+            {tradeoffs.map((tradeoff) => (
+              <li key={tradeoff}>
+                <InlineCode>{tradeoff}</InlineCode>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
 
-function SectionTitle({ icon: Icon, title, subtitle }: { icon: React.ComponentType<{ className?: string }>; title: string; subtitle?: string }) {
+function Tips({ title, kind, items }: { title: string; kind: 'do' | 'avoid'; items: string[] }) {
+  const Icon = kind === 'do' ? Check : X;
   return (
-    <div className="mb-4">
-      <h2 className="flex items-center gap-2.5 text-xl font-bold">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg accent-gradient-bg text-white"><Icon className="h-4 w-4" /></span>
-        {title}
-      </h2>
-      {subtitle && <p className="mt-1 pl-10 text-sm text-muted-foreground">{subtitle}</p>}
-    </div>
+    <Reveal delay={kind === 'do' ? 0 : 90} className="h-full">
+      <div data-line={kind === 'do' ? 'green' : 'tomato'} className="panel h-full p-6">
+        <h3 className="display-sm text-line">{title}</h3>
+        <ul className="mt-4 space-y-3.5">
+          {items.map((item) => (
+            <li key={item} className="flex gap-3 leading-snug">
+              <span
+                aria-hidden
+                className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-line text-line-foreground"
+              >
+                <Icon className="h-3 w-3" strokeWidth={4.5} />
+              </span>
+              <span className="min-w-0">
+                <InlineCode>{item}</InlineCode>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Reveal>
   );
 }
+
+/** The things to remember, as stops on a short line. */
+function Takeaways({ items }: { items: string[] }) {
+  return (
+    <ul className="mt-6">
+      {items.map((item, i) => (
+        <li key={item} className="relative pb-6 pl-11 last:pb-0">
+          {i < items.length - 1 && (
+            <span aria-hidden className="absolute bottom-0 left-[7px] top-3 w-2.5 bg-line" />
+          )}
+          <span
+            aria-hidden
+            className="absolute left-0 top-0.5 h-6 w-6 rounded-full border-[5px] border-line bg-[hsl(var(--stop))]"
+          />
+          {i > 0 && <span aria-hidden className="absolute left-[7px] top-0 h-2 w-2.5 bg-line" />}
+          <Reveal y={10}>
+            <p className="text-[1.0625rem] leading-relaxed">
+              <InlineCode>{item}</InlineCode>
+            </p>
+          </Reveal>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The page already has an h1 and h2, so headings in the text start at h3. */
+const markdown: Components = {
+  h1: ({ children }) => <h3>{children}</h3>,
+  h2: ({ children }) => <h3>{children}</h3>,
+  h3: ({ children }) => <h4>{children}</h4>,
+  pre: MarkdownCode,
+};

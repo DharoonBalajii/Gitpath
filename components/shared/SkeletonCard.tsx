@@ -1,10 +1,11 @@
-export function SkeletonCard() {
+import { cn } from '@/lib/utils/cn';
+
+export function SkeletonCard({ className }: { className?: string }) {
   return (
-    <div className="border border-border rounded-xl p-5 bg-card space-y-3 animate-pulse">
-      <div className="h-4 bg-muted rounded w-3/4" />
-      <div className="h-3 bg-muted rounded w-full" />
-      <div className="h-3 bg-muted rounded w-2/3" />
-      <div className="h-2 bg-muted rounded w-full mt-4" />
+    <div aria-hidden className={cn('panel space-y-3 p-5', className)}>
+      <div className="skeleton h-5 w-3/5" />
+      <div className="skeleton h-4 w-full" />
+      <div className="skeleton h-4 w-2/3" />
     </div>
   );
 }

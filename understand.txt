@@ -9,32 +9,43 @@
 PROJECT OVERVIEW
 ────────────────────────────────────────────────────────────────────────────────
 
-Gitpath turns any public GitHub repository into an interactive learning
-course — structured lessons, quizzes, concept maps, an AI tutor, and a
-gamification system (XP, levels, streaks, leaderboard).
+Gitpath helps people understand code they didn't write, such as code from an AI.
+They paste some code or import a public GitHub repository, and get lessons about
+the logic in it: follow a function step by step, answer questions about it, and
+practice the same idea on LeetCode. There is also an AI tutor and a gamification
+system (XP, levels, streaks, leaderboard).
 
 Stack: Next.js 15 (App Router) · Prisma ORM · PostgreSQL (Supabase) · NextAuth v5
-       OpenAI-compatible AI (Gemini / OpenRouter / Vast.ai / Ollama)
+       tree-sitter (reads code) · QuickJS (runs code) · Claude Haiku (explains it)
 
 Data flow:
-  User pastes GitHub URL
-    → API clones the repo (simple-git)
-    → Static analysis maps files/imports/exports (ts-morph, web-tree-sitter)
-    → ONE AI call generates the full course JSON
-    → Course stored in PostgreSQL forever (never re-generated)
-    → All learners read from the cached DB record
+  User pastes a GitHub URL
+    → The repo is downloaded as an archive, without git (lib/pipeline/download.ts)
+    → Static analysis maps files/imports/exports (lib/analyzer)
+    → Rules find the functions worth a lesson and the ideas in them (lib/logic/code)
+    → One small AI call plans the course: titles and order (lib/course/outline.ts)
+    → The course is saved with empty lessons, and the files are deleted
+  Someone opens a lesson for the first time
+    → AI writes it (lib/lessons), and it's saved for everyone who comes later
+    → Its example runs in a sandbox, and the questions come from that run
+  Someone answers a question
+    → The server marks it, updates how well they know the idea, and plans when to
+      ask again (lib/learning)
+
+The rule behind it: AI only does what nothing else can. Finding ideas, running code,
+answers to "what does this return?", LeetCode suggestions and reviews need no AI.
 
 ────────────────────────────────────────────────────────────────────────────────
 ROOT FILES
 ────────────────────────────────────────────────────────────────────────────────
 
-.env.example            Template for all environment variables (copy to .env.local).
+.env.example            Template for all environment variables (copy to .env).
                         Includes Supabase DB URLs, auth secrets, admin password,
-                        AI provider options, and observability keys.
+                        AI provider and spending limits, and observability keys.
 
 middleware.ts           Edge-safe request guard. Runs on every request BEFORE pages.
-                        - Protects /dashboard, /learn, /profile, /explore, /achievements
-                          by checking for the NextAuth session cookie.
+                        - Protects the pages for members, such as /dashboard, /learn and
+                          /practice, by checking for the NextAuth session cookie.
                         - Protects /admin/dashboard by checking for the admin
                           HMAC token cookie (gp_admin_token).
                         - Does NOT call Prisma/auth() here — edge runtime can't use Node.
@@ -42,20 +53,17 @@ middleware.ts           Edge-safe request guard. Runs on every request BEFORE pa
 next.config.mjs         Next.js configuration. Security headers (CSP, HSTS, etc.),
                         image domains, and environment variable forwarding.
 
-tailwind.config.ts      Tailwind CSS configuration. Adds custom brand colours
-                        (brand-indigo, brand-violet), animation utilities,
-                        and the "accent-gradient" class used throughout the UI.
+tailwind.config.ts      Tailwind CSS configuration. Adds the theme colours, including
+                        the five "line" colours (one for each course module), the
+                        fonts, and the CSS animations used throughout the UI.
 
 tsconfig.json           TypeScript config. Sets "@/*" path alias to project root.
 
 components.json         shadcn/ui component config. Controls where generated
                         components land and which CSS variable names are used.
 
-turbo.json              Turborepo pipeline config (used when running the monorepo
-                        with pnpm workspaces via pnpm-workspace.yaml).
-
-docker-compose.yml      Defines a postgres:16-alpine service for production deploy
-                        (e.g. AWS Lightsail). Same credentials as the Supabase URL.
+docker-compose.yml      PostgreSQL, Redis, the app and the worker, for a server of your
+                        own (e.g. AWS Lightsail).
 
 understand.txt          ← This file. Explains the project to developers and AI tools.
 
@@ -68,20 +76,28 @@ schema.prisma           The database schema. One source of truth for all tables.
                           User          — learner accounts, XP, level, vibeScore
                           Account       — OAuth provider links (NextAuth)
                           Session       — DB-backed NextAuth sessions
-                          Repository    — a cloned GitHub repo (owner-scoped)
+                          Repository    — an imported GitHub repo, one row per address,
+                                          or the place for the code that someone pasted
                           RepositoryGraph — static analysis result (JSON)
-                          Course        — the AI-generated course for a repo
+                          SourceFile    — files that lessons still have to be written about
+                          Course        — the course for a repo
                           Module        — a chapter within a course
-                          Lesson        — a single lesson (explanation + code + quiz)
+                          Lesson        — about one function (LOGIC) or about how files work
+                                          together (ARCHITECTURE). `status` says whether it
+                                          has been written yet.
                           Quiz          — quiz question attached to a lesson
                           QuizAttempt   — records each time a user answers a quiz
                           UserProgress  — per-user per-lesson completion state + XP
                           Concept       — a named coding concept (e.g. "react-context")
-                          ConceptMastery — user's mastery level (0-3) per concept
+                          ConceptMastery — how well a user knows a concept (score, level 0-3)
+                          ReviewItem    — when to ask a user the same question again
+                          ProblemProgress — LeetCode problems marked as solved or stuck
                           Enrollment    — user enrolled in a course
                           Badge / UserBadge — achievement badges
                           TutorSession / TutorMessage — AI tutor chat history
-                          AIJob         — tracks async AI generation jobs
+                          AIUsage       — every AI call and what it cost
+                          AISpend       — what was spent per day, month and person
+                          AICache       — answers that can be used again
 
 seed-leaderboard.mjs    Seeds 10 fake users so the leaderboard is pre-populated.
                         Fake users have isFakeUser=true and XP from 30 to 290.
@@ -118,37 +134,102 @@ lib/admin/auth.ts       Admin-only authentication utilities.
                         - verifyAdminToken(): verifies signature + expiry
                         - getAdminSession(): reads and verifies the admin cookie
 
-lib/ai/client.ts        OpenAI SDK client configured to call any OpenAI-compatible
-                        endpoint (Gemini, OpenRouter, Vast.ai, Ollama). The URL,
-                        model, and key come from AI_BASE_URL / AI_MODEL / AI_API_KEY.
-                        Also contains step-by-step Vast.ai GPU setup instructions
-                        as comments at the top of the file.
+lib/logic/              The logic engine. Nothing in here uses AI.
+  code/parser.ts          Reads JS, TS, Python, Java and Go into syntax trees.
+  code/facts.ts           Boils a function down to facts that are the same for every
+                          language: its loops, checks, calls and assignments.
+  code/detect.ts          One rule per idea: which facts show that it's there, and how
+                          sure that is. When a rule is wrong about some code, add that
+                          code to detect.test.ts first and then fix the rule.
+  code/select.ts          Picks the functions of a project that are worth a lesson.
+  code/bundle.ts          Takes a function out of its file, with what it needs, to run it.
+  code/pasted.ts, name.ts Finds out what language pasted code is in, and what to call it.
+  run/probe.ts            Puts probes into code that report each step.
+  run/sandbox.ts          Runs it in QuickJS (WebAssembly), without network or files, and
+                          with limits on time, steps and memory.
+  run/edits.ts            Small changes for "what if" questions, such as `<` for `<=`.
+  follow.ts               Turns a recorded run into what the step player shows.
+  questions.ts            Makes questions out of a run. The answers are always right,
+                          because they are what happened.
+  patterns/catalogue.ts   The 37 ideas: explanation, example, and matching problems.
+  patterns/problems.ts    Number, title and difficulty of 130 LeetCode problems.
+  patterns/bank.json      The examples after running them, with their questions. Made by
+                          `pnpm patterns:build`. Has the answers, so it stays on the server.
 
-lib/ai/generator.ts     The main course generation function. Takes a repository
-                        analysis result and calls the AI once to produce a full
-                        course JSON (modules + lessons + quizzes). Sanitises output
-                        and saves everything to the database in one transaction.
+lib/ai/index.ts         The only way to a model. Checks the spending limits, answers from
+                        saved answers if possible, and writes down what each call cost.
+lib/ai/budget.ts        The limits: per month, per day, and per person and day. The most a
+                        call could cost is set aside in the database before it's sent.
+lib/ai/claude.ts        The only file that talks to Claude.
+lib/ai/compatible.ts    Any OpenAI-compatible provider instead (Gemini, OpenRouter,
+                        DeepSeek, Vast.ai, Ollama), with client.ts and key-rotator.ts.
+lib/ai/pricing.ts       What Claude models cost. Add a model here before using it.
+lib/ai/testing/         A stand-in for Claude's API, for tests.
 
-lib/ai/prompts.ts       System prompts and response parsers for the AI. Includes
-                        parseJSONFromResponse() which extracts valid JSON from the
-                        AI's output even if it includes markdown fences or trailing
-                        commas.
+lib/lessons/write.ts    Writes a lesson when it's opened for the first time. Only one person
+                        at a time can start that, the others wait for the result.
+lib/lessons/logic.ts    A lesson about one function. If the AI's example doesn't run, it's
+                        repaired once, or the example of the idea is used instead.
+lib/lessons/architecture.ts  A lesson about how a few files work together.
+lib/lessons/quiz.ts     Checks questions that AI wrote: it gets them again without the
+                        answer, and those it answers differently are left out.
+lib/lessons/tutor.ts, feedback.ts  What the tutor knows, and feedback on explanations.
+lib/lessons/prompts.ts, schemas.ts  What the AI is told, and the form of its answers.
+
+lib/learning/           What people know. answer.ts marks an answer, mastery.ts has the
+                        levels and when to ask again, practice.ts picks questions, and
+                        recommend.ts picks LeetCode problems.
+
+lib/course/create.ts    Makes a course for a repository.
+lib/course/outline.ts   Plans its chapters and lessons, with one AI call or without AI.
+lib/course/snippets.ts  Lessons about pasted code. Nobody else can open them.
 
 lib/analyzer/index.ts   Orchestrates the static analysis pipeline:
-                          1. Lists all source files in the cloned repo
+                          1. Lists all source files of the downloaded repo
                           2. Extracts imports/exports via ts-morph
                           3. Detects frameworks, package manager, languages
                           4. Builds a RepositoryGraph (stored as JSON in the DB)
 
-lib/pipeline/inline.ts  Runs the full clone→analyse→generate pipeline in-process
-                        (no Redis/BullMQ required). Used when PIPELINE_MODE=inline.
-                        Idempotent: skips steps already completed.
+lib/pipeline/start.ts   Starts an import: in this process (PIPELINE_MODE=inline, nothing
+                        else needed) or through the queue (PIPELINE_MODE=queue).
+lib/pipeline/import.ts  The import itself: download, analyse, plan the course.
+lib/pipeline/download.ts  Gets a repo from GitHub as an archive. Skips links and files that
+                        are too big, and stops at 200 MB.
+lib/pipeline/restart.ts Lets people try again after an import has failed.
 
-lib/queue/              BullMQ queue definition and worker for production use.
-                        The worker processes generation jobs asynchronously so
-                        the web server stays responsive.
+lib/queue/              The BullMQ queue for PIPELINE_MODE=queue.
+workers/                Takes imports from that queue. Start it with `pnpm worker:start`,
+                        as many times as you like.
+
+lib/load-env.ts         Reads .env.local and .env for what runs outside of Next.js: the
+                        worker and the scripts.
+scripts/ai-check.ts     Has the AI write two real lessons and says what they cost.
+                        Run it with `pnpm ai:check`.
+scripts/build-patterns.ts  Runs the examples of all ideas and saves their questions.
+                        Run it with `pnpm patterns:build`.
+scripts/dev-db.mjs      A PostgreSQL for your computer, without installing one.
+                        Run it with `pnpm db:local`.
+
+lib/github.ts           Asks GitHub, without the server's token, whether a repo is
+                        public. Importing checks this first.
+
+lib/line/               Geometry for the course lines: rounded paths, where each
+                        module branches off and joins again, and which colour it gets.
+
+lib/motion-tokens.ts    Shared animation timings and springs. Components import these
+                        instead of writing their own numbers.
+
+lib/queries/            Database queries shared by more than one page.
+lib/queries/repository-access.ts  Who may open a repo and its course: everyone if the
+                        repo is public, only the person who imported it if it's
+                        private. Put readableBy() in the `where` of anything that
+                        looks up a repo, course, lesson or quiz by id.
 
 lib/utils/cn.ts         Tiny utility: merges Tailwind class names with clsx + tailwind-merge.
+lib/utils/course-progress.ts  How far through a course someone is, and which lesson is next.
+lib/utils/badges.ts     Works out which badges are unlocked from real progress.
+lib/utils/lesson-content.ts   Cleans up AI-written lesson data before it's shown.
+lib/utils/streak.ts     Counts days in a row.
 lib/utils/xp.ts         XP and level calculation functions:
                           levelFromXp(xp)         — level 1-100 from raw XP
                           xpToReachLevel(n)        — total XP needed to reach level n
@@ -156,10 +237,10 @@ lib/utils/xp.ts         XP and level calculation functions:
                           xpProgressInLevel(xp, l) — current/needed/pct for the progress bar
                           normaliseVibe(raw)        — maps 0-∞ raw vibe to 0-100 display
 
-lib/types/              TypeScript interfaces for AI-generated course structures,
-                        repository analysis results, and shared domain types.
+lib/types/              TypeScript interfaces for repository analysis results and shared
+                        domain types.
 
-lib/validators/         Zod schemas for validating API request bodies and AI output.
+lib/validators/         Zod schemas for validating API request bodies.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/ — Next.js App Router
@@ -169,9 +250,15 @@ app/layout.tsx          Root layout. Wraps everything in ThemeProvider (next-the
                         PostHog, Google Analytics, and Sentry.
 
 app/globals.css         Global CSS. Defines CSS custom properties (--background,
-                        --foreground, --brand-indigo, etc.) for light and dark mode.
-                        Contains utility classes: .accent-gradient-bg, .lift-card,
-                        .glow-blob, .text-accent-gradient.
+                        --foreground, --line, etc.) for light and dark mode.
+                        data-line="tomato" (or sky, green, orchid, yellow) on an
+                        element sets the colour bg-line and text-line use inside it.
+                        Contains shared classes: .display-*, .panel, .press, .coin,
+                        .draw, .grow-x, .lesson-text.
+
+app/not-found.tsx       Shown for addresses that don't exist.
+app/error.tsx           Shown when a page fails to load, with a "Try again" button.
+app/icon.svg            The browser tab icon.
 
 app/page.tsx            Public landing page (/). Shows hero, features, comparison
                         table, FAQ. Redirects authenticated users to /dashboard.
@@ -193,38 +280,58 @@ app/(app)/layout.tsx          Shared layout for all logged-in pages.
                               if not authenticated. Renders the AppSidebar.
 
 app/(app)/dashboard/page.tsx  Main dashboard (/dashboard). Shows:
-                              - StatsCards (XP, level, streak, concept count)
-                              - VibeBar (animated coding activity bar)
-                              - "My Repositories" list (only the user's own repos)
+                              - ContinueCard (the next lesson to take)
                               - Import form (paste a GitHub URL)
+                              - StatsCards (XP, level, lessons, courses, streak)
+                              - VibeBar (animated coding activity bar)
+                              - What to practice today
+                              - "Your repositories" list (only the user's own repos)
+
+app/(app)/paste/page.tsx      Paste some code and get lessons about it (/paste).
+
+app/(app)/practice/page.tsx   A round of questions (/practice): first what the user is about
+                              to forget, then something new. LeetCode problems to go with it.
 
 app/(app)/explore/page.tsx    Repository list page (/explore). Shows the same repos
                               as the dashboard list view. Scoped to session.user.id.
 
 app/(app)/profile/page.tsx    User profile (/profile). Shows:
-                              - Level progress bar
-                              - Stat boxes (streak, concepts, mastered, member since)
-                              - "Concepts I've Mastered" (3 tiers: Introduced / Practiced / Mastered)
-                              - "Completed Lessons" list with XP earned
+                              - "Your line so far": finished lessons, newest first, with XP earned
+                              - Level progress and totals
+                              - Concepts (3 tiers: Introduced / Practiced / Mastered)
+                              - Sign out and delete account
 
 app/(app)/leaderboard/page.tsx  Top 10 users by XP (/leaderboard). Includes
                                 10 pre-seeded fake users so new users have targets
-                                to beat. Shows "YOU" badge on the current user's row.
+                                to beat. Shows "You" on the current user's row, and
+                                adds that row at the end if they're outside the top 10.
 
-app/(app)/achievements/page.tsx  Badges and achievements page (/achievements).
+app/(app)/achievements/page.tsx  Badges and achievements page (/achievements). Four
+                                 lines (lessons, repos, streak, level) with a badge
+                                 at each stop.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/learn/ — Lesson rendering
 ────────────────────────────────────────────────────────────────────────────────
 
-app/learn/[courseId]/page.tsx         Course overview page. Lists all modules and
-                                      lessons with completion status and XP.
+app/learn/[courseId]/page.tsx         Course overview page. Draws the course as a map
+                                      (CourseMap): modules branch off a main line and
+                                      lessons are stops, with completion status and XP.
 
 app/learn/[courseId]/lesson/[lessonId]/page.tsx
-                                      Individual lesson page. Fetches the lesson
-                                      from the DB, maps it to GeneratedLesson shape,
-                                      and renders LessonTemplate. Computes nextLessonId
-                                      so "Next lesson" button works automatically.
+                                      Individual lesson page. Shows LogicLesson or
+                                      LessonTemplate, or LessonWaiting while the lesson is
+                                      being written. The next lesson is written in the
+                                      background, unless money is running low.
+
+────────────────────────────────────────────────────────────────────────────────
+app/logic/ — The library of ideas (no login required)
+────────────────────────────────────────────────────────────────────────────────
+
+app/logic/page.tsx            All 37 ideas on five lines (/logic), filled in as far as the
+                              user knows them.
+app/logic/[pattern]/page.tsx  One idea: an example to step through, questions, and
+                              LeetCode problems.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/admin/ — Admin panel (separate auth, no user sidebar)
@@ -255,18 +362,24 @@ app/api/ — API routes
 app/api/auth/[...nextauth]/route.ts   NextAuth handler. Handles GitHub OAuth
                                       callbacks and session management.
 
-app/api/repositories/route.ts        POST — imports a new GitHub repo.
-                                      Clones, analyses, kicks off course generation.
-                                      Scoped to session.user.id (repos are private).
+app/api/repositories/route.ts        POST — imports a GitHub repo. Public repos only. If
+                                      someone has already imported it, everyone shares
+                                      that course.
+app/api/repositories/[id]/status/route.ts  GET — how far the import is, as a stream.
 
-app/api/progress/quiz-answer/route.ts POST — records a quiz answer.
-                                      Awards XP (15 correct / 5 wrong), increments
-                                      vibeScore, updates ConceptMastery level.
+app/api/snippets/route.ts             POST — makes lessons out of pasted code.
+
+app/api/lessons/[id]/write/route.ts   POST — writes a lesson that nobody has opened yet.
+app/api/lessons/[id]/explain/route.ts POST — feedback on the user's own explanation.
+
+app/api/answers/route.ts              POST — answers a question. The browser only learns
+                                      whether it was right after it has answered.
+app/api/problems/[number]/route.ts    POST — marks a LeetCode problem as solved or stuck.
 
 app/api/progress/complete-lesson/route.ts  POST — marks a lesson as completed.
-                                           Awards lesson XP, bumps vibeScore +50,
-                                           upserts ConceptMastery at level 1 for
-                                           all concepts in the lesson. Idempotent.
+                                           Awards lesson XP, bumps vibeScore +50. Idempotent.
+
+app/api/tutor/route.ts                POST — a message to the AI tutor. Streams the answer.
 
 app/api/admin/auth/route.ts           POST — admin login (sets gp_admin_token cookie).
                                       DELETE — admin logout (clears the cookie).
@@ -275,7 +388,7 @@ app/api/admin/stats/route.ts          GET — returns aggregate platform stats f
                                       the admin dashboard. Protected by admin cookie.
                                       Returns: user counts, lesson completions,
                                       quiz accuracy, XP aggregates, top users,
-                                      daily chart data. NO sensitive fields.
+                                      daily chart data, AI spending. NO sensitive fields.
 
 app/api/dev-login/route.ts            GET — development-only shortcut login.
                                       Disabled in production (NODE_ENV check).
@@ -297,9 +410,10 @@ app/terms/page.tsx      Terms of Service (/terms). 18 sections covering eligibil
 app/demo/ — Public demo (no login required)
 ────────────────────────────────────────────────────────────────────────────────
 
-app/demo/lesson/page.tsx  Hardcoded example lesson (/demo/lesson). Shows the full
-                          lesson UI with concept map, code walkthrough, quiz, and
-                          Learn More modals — without requiring a database or auth.
+app/demo/lesson/page.tsx       Example lesson about one function (/demo/lesson).
+app/demo/lesson/file/page.tsx  Example lesson about how files work together. Both are about
+                               Gitpath's own code and need no database or login. Their
+                               contents are in lib/demo/.
 
 ────────────────────────────────────────────────────────────────────────────────
 components/
@@ -310,40 +424,56 @@ components/ui/            shadcn/ui primitive components (Button, Avatar, Dialog
                           from a package, so they can be customised freely.
 
 components/Reveal.tsx     Intersection-observer animation wrapper. Children fade+slide
-                          in when they scroll into view. Used on the landing page.
+                          in when they scroll into view. Used throughout the site.
 
-components/ThemeToggle.tsx  Sun/moon toggle button. Calls next-themes setTheme().
+components/ThemeToggle.tsx  Sun/moon toggle button. Calls next-themes setTheme(). The new
+                          theme spreads out in a circle from the button.
+
+components/motion/        Shared animation pieces: the page loading line, counting
+                          numbers, bursts, reading progress, and useReducedMotion
+                          (use that one, not framer-motion's).
+components/line/          Drawing pieces for the lines: LinePath (a line that draws
+                          itself), CourseStrip (a course in one row), ContentsLine.
+components/course/CourseMap.tsx  The course map on /learn/[courseId].
 
 components/layout/
   AppSidebar.tsx          Left sidebar for all logged-in pages. Shows nav items
-                          (Dashboard, Repositories, Leaderboard, Achievements, Profile),
+                          (Dashboard, Practice, Repositories, and so on),
                           the user's avatar, and Privacy/Terms micro-links at the bottom.
+  TabBar.tsx              The same nav items along the bottom on phones and tablets.
   TopBar.tsx              Top bar shown on dashboard pages. Shows XP progress badge
                           and level indicator.
+  SiteHeader.tsx          Header for the public pages. LearnHeader.tsx is the slimmer
+                          one for courses and lessons.
+  EndOfLine.tsx           The layout of the not-found and error pages.
 
 components/landing/
-  LiveGraphBackground.tsx   Animated canvas that draws a live node-network graph.
-                            Used as the hero section background on the landing page.
-  InteractiveMindmap.tsx    SVG mindmap preview in the browser mockup on the landing
-                            page. Animates concept nodes connecting to a central repo node.
+  Hero.tsx                  The headline and the route map of a sample repo. RouteMap.tsx
+                            draws the map; sample-routes.ts holds the sample repos.
+  HowItWorks.tsx, LessonTour.tsx, Principles.tsx, Compare.tsx, Faq.tsx, FinalCta.tsx
+                            The other sections, one file each, in page order.
+  LiveGraphBackground.tsx, InteractiveMindmap.tsx
+                            From the previous design. Nothing uses them now.
 
 components/dashboard/
-  StatsCards.tsx            Four stat cards shown at the top of the dashboard:
-                            XP (with progress bar to next level), Streak,
-                            Concepts mastered, Lessons completed.
-  VibeBar.tsx               Animated "Vibe Coding Bar". Reads rawVibe from the User
-                            model, normalises it to 0-100, and fills a gradient bar
-                            with a pulsing dot. Uses requestAnimationFrame for smooth
-                            count-up animation.
+  StatsCards.tsx            XP, the way to the next level, and a row of totals.
+                            Shared by the dashboard and the profile.
+  VibeBar.tsx               Animated "Vibe" line. Reads rawVibe from the User model,
+                            normalises it to 0-100, and moves a marker along the line.
+  ImportSteps.tsx           The three import steps, shared by the form and the
+                            progress card that follows you between pages.
 
 components/lesson/
-  LessonTemplate.tsx        Main lesson renderer. Accepts a GeneratedLesson object
-                            and renders: concept map, code snippets, explanation,
-                            real-world analogy, quiz, best practices.
-                            Handles "complete lesson" API call on quiz finish.
-  QuizBlock.tsx             Quiz UI. Supports MULTIPLE_CHOICE, CODE_COMPLETION,
-                            DEBUGGING, ARCHITECTURE, FREE_RESPONSE quiz types.
-                            Calls POST /api/progress/quiz-answer on each answer.
+  LogicLesson.tsx           A lesson about one function: the code in parts, the step
+                            player, what makes it go wrong, questions, LeetCode problems,
+                            and "Explain it yourself".
+  LessonTemplate.tsx        A lesson about how files work together: concept map, code,
+                            explanation, analogy, quiz.
+  LessonFrame.tsx           What both have around them.
+  LessonWaiting.tsx         Shown while a lesson is being written.
+  LessonEnd.tsx             The quiz and the finish panel. Handles the "complete lesson"
+                            API call on quiz finish, retries, and the celebration.
+  QuizBlock.tsx             The quiz. quiz-marking.ts sends the answers to /api/answers.
   LearnMore.tsx             "Learn More" modal that opens when a concept chip is
                             clicked. Shows: What is it / Why it matters / Real world /
                             Go deeper. Has a built-in knowledge base for common concepts.
@@ -354,100 +484,55 @@ components/lesson/
   CodeWalkthrough.tsx       Step-by-step code walkthrough component. Two modes:
                             Stacked (all steps visible) and Stepped (one at a time).
 
+components/logic/
+  TracePlayer.tsx           The step player: code, variables, and what just happened.
+  SkillMap.tsx              The map of ideas.
+  PracticeSession.tsx       A round of questions.
+  ProblemList.tsx           LeetCode problems, with buttons for solved and stuck.
+  PasteForm.tsx, ExplainIt.tsx  The forms for pasted code and for own explanations.
+
 components/admin/
   AdminDashboardClient.tsx  Client component for the admin dashboard. Receives stats
                             as props from the server component. Handles logout button,
-                            refresh button, stat cards, user tables, and CSS bar charts.
+                            refresh button, stat cards and user tables.
+  DayBars.tsx               The bar charts of lessons and accounts per day.
 
 ────────────────────────────────────────────────────────────────────────────────
-pages/ — Legacy Pages Router (only for special cases)
+WHAT AI COSTS
 ────────────────────────────────────────────────────────────────────────────────
 
-pages/_document.tsx    Custom HTML document. Only used if a page requires special
-                       <head> tags not achievable in the App Router metadata API.
+With Claude Haiku 5.5: $0.10 per million tokens in, $0.50 per million tokens out.
+Calculated from typical lengths. `pnpm ai:check` measures it with your own key.
 
-────────────────────────────────────────────────────────────────────────────────
-public/ — Static assets
-────────────────────────────────────────────────────────────────────────────────
+  Planning a course:                         about $0.002, once per repository
+  A lesson about one function:               about $0.002, once
+  A lesson about how files work together:    about $0.003, once
+  Every lesson of a repository:              about $0.04
+  A message to the tutor:                    about $0.001
 
-public/favicon.ico, og-image.png, etc.  Static files served as-is by Next.js.
+Why it's so little:
+  - Lessons are written when someone opens them, and then kept for everyone.
+  - The model gets one function, and not the whole repository.
+  - The instructions come first and never change, so Claude reads them from its cache
+    for a tenth of the price.
+  - Answers about public code are kept (AICache). The same code never costs twice.
 
-────────────────────────────────────────────────────────────────────────────────
-packages/ (pnpm workspaces)
-────────────────────────────────────────────────────────────────────────────────
-
-packages/tsconfig/    Shared TypeScript configs used by sub-packages.
-
-────────────────────────────────────────────────────────────────────────────────
-AI COST ESTIMATE — OpenRouter vs Vast.ai
-────────────────────────────────────────────────────────────────────────────────
-
-Token usage per repository:
-  Small repo  (<10 files, e.g. a utility library):
-    Input:  3,000–8,000 tokens  (repo content + system prompt)
-    Output: 5,000–12,000 tokens (course JSON: 5–7 modules, 15–21 lessons)
-    Total:  ~8,000–20,000 tokens
-
-  Medium repo (10–50 files, typical npm package):
-    Input:  10,000–30,000 tokens
-    Output: 8,000–20,000 tokens
-    Total:  ~18,000–50,000 tokens
-
-  Large repo  (50+ files, e.g. a full Next.js app):
-    Input:  30,000–80,000 tokens
-    Output: 12,000–30,000 tokens
-    Total:  ~42,000–110,000 tokens
-
-OPTION A — OpenRouter (RECOMMENDED for starting out)
-  Model: google/gemini-2.5-flash
-    Input:  $0.075/MTok    Output: $0.30/MTok
-    Cost per small repo:   ~$0.0006–0.004
-    Cost per medium repo:  ~$0.003–0.012
-    Cost per large repo:   ~$0.009–0.030
-  Model: deepseek/deepseek-v3
-    Input:  $0.14/MTok     Output: $0.28/MTok
-    Cost per small repo:   ~$0.001–0.004
-    Cost per medium repo:  ~$0.005–0.020
-
-  ✅ No upfront cost — pay as you go
-  ✅ No GPU setup or maintenance
-  ✅ Switch models by changing one env var
-  ✅ Gemini 2.5 Flash is excellent at structured JSON (course generation)
-  ✅ Google AI Studio gives 1,000,000 free tokens/day for development
-
-OPTION B — Vast.ai GPU (better at scale)
-  Hardware: RTX 4090 (2x) @ ~$0.50–$0.80/hr
-  Model: Llama 3.3 70B Q4_K_M (runs on ~40 GB VRAM)
-  Generation speed: 30–120 seconds per repo
-  Cost per repo: ~$0.004–0.027
-
-  ✅ Cheapest per-token at high volume (>100 repos/day)
-  ✅ No third-party data sharing (model runs on YOUR rented GPU)
-  ❌ Setup time: 20–30 minutes per session
-  ❌ GPU availability can vary
-  ❌ Quality may be lower than Gemini for structured JSON
-
-VERDICT:
-  Start → OpenRouter (google/gemini-2.5-flash or gemini via AI Studio free tier)
-  Scale → Switch to Vast.ai when processing >50 repos/day AND quality is acceptable
-
-  The AI_BASE_URL / AI_API_KEY / AI_MODEL env vars make switching providers
-  a one-line change in .env.local — no code changes needed.
+AI_MONTHLY_BUDGET_USD, AI_DAILY_BUDGET_USD and AI_USER_DAILY_BUDGET_USD are hard limits.
+/admin/dashboard shows what was spent.
 
 ────────────────────────────────────────────────────────────────────────────────
 DEVELOPMENT WORKFLOW
 ────────────────────────────────────────────────────────────────────────────────
 
-1. Copy .env.example to .env.local and fill in your values.
+1. Copy .env.example to .env and set AUTH_SECRET.
 
-2. Start the embedded local PostgreSQL:
+2. Start the embedded local PostgreSQL, and leave it running:
      pnpm db:local
    (Uses embedded-postgres — no Docker or system Postgres needed)
 
-3. Apply the schema to the local DB:
-     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/gitpath" \
-     DIRECT_URL="postgresql://postgres:postgres@localhost:5432/gitpath" \
-     pnpm prisma db push
+3. Create the tables, and the badges and concepts:
+     pnpm db:push
+     pnpm db:seed
 
 4. (Optional) Seed the leaderboard with fake users:
      node prisma/seed-leaderboard.mjs
@@ -472,10 +557,10 @@ SUPABASE SETUP GUIDE
 
 1. Create a free Supabase project at https://supabase.com
 2. Go to Settings → Database → Connection Pooling → Copy "Transaction" mode URL
-   → Paste as DATABASE_URL in .env.local
+   → Paste as DATABASE_URL in .env
 3. Go to Settings → Database → Connection string → URI → Copy direct URL
-   → Paste as DIRECT_URL in .env.local
-4. Run: pnpm prisma db push
+   → Paste as DIRECT_URL in .env
+4. Run: pnpm db:push
    (This creates all tables in your Supabase project)
 5. Run: node prisma/seed-leaderboard.mjs
    (This populates the leaderboard with fake users)
@@ -490,9 +575,15 @@ SECURITY NOTES
 ────────────────────────────────────────────────────────────────────────────────
 
 - GitHub OAuth tokens are encrypted with AES-256-GCM before storage (lib/crypto/)
-- Admin sessions use HMAC-SHA256 signed tokens with expiry (24h)
+- Admin sessions use HMAC-SHA256 signed tokens with expiry (24h). In production they need
+  an ADMIN_JWT_SECRET of your own.
+- Code from lessons only ever runs in the sandbox (lib/logic/run), which can't reach the
+  network, files or environment variables
+- Correct answers never reach the browser before a question has been answered
 - Admin password comparison uses crypto.timingSafeEqual (prevents timing attacks)
-- Repository queries are always scoped to session.user.id (no cross-user data leak)
+- Courses from public repos are shared between everyone signed in. A private repo and
+  its course can only be opened by the person who imported it, and everyone else gets
+  "not found" (readableBy() in lib/queries/repository-access.ts)
 - Admin panel is robots=noindex and behind a separate auth system
 - The admin panel NEVER returns GitHub tokens, passwords, or session secrets
 - httpOnly cookies prevent JavaScript from reading auth tokens (XSS protection)

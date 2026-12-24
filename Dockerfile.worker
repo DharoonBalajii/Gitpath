@@ -1,15 +1,19 @@
 FROM node:22-alpine
+
+# Prisma looks at openssl to pick the right engine
+RUN apk add --no-cache openssl
+RUN npm install -g pnpm@10
+
+# Reads code from strangers, so it has no more rights than it needs
 WORKDIR /app
+RUN chown node:node /app
+USER node
 
-RUN npm install -g pnpm
-
-# git is needed for cloning
-RUN apk add --no-cache git
-
-COPY package.json pnpm-lock.yaml ./
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Installing also generates the database client, from the schema in here
+COPY --chown=node:node prisma ./prisma
 RUN pnpm install --frozen-lockfile
 
-COPY . .
-RUN pnpm db:generate
+COPY --chown=node:node . .
 
 CMD ["pnpm", "worker:start"]

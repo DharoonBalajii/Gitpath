@@ -1,98 +1,171 @@
+import type { Metadata } from 'next';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
-import { Trophy, Zap, Crown } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { levelFromXp, xpProgressInLevel } from '@/lib/utils/xp';
+import type { LineColor } from '@/lib/line/colors';
+import { cn } from '@/lib/utils/cn';
+import { ordinal } from '@/lib/utils/ordinal';
+import { levelFromXp } from '@/lib/utils/xp';
 
-export const metadata = { title: 'Leaderboard' };
+export const metadata: Metadata = { title: 'Leaderboard' };
 
-const RANK_STYLE: Record<number, { bg: string; text: string; icon?: React.ComponentType<{ className?: string }> }> = {
-  1: { bg: 'from-amber-500/20 to-yellow-400/10 border-amber-500/40', text: 'text-amber-500', icon: Crown },
-  2: { bg: 'from-slate-400/15 to-slate-300/5 border-slate-400/30', text: 'text-slate-400' },
-  3: { bg: 'from-orange-700/15 to-orange-600/5 border-orange-700/30', text: 'text-orange-600' },
-};
+const TOP = 10;
+/** Yellow is kept for you */
+const OTHER_LINES: readonly LineColor[] = ['tomato', 'sky', 'green', 'orchid'];
+/** Gold, silver, bronze */
+const MEDALS = ['43 100% 62%', '200 24% 80%', '25 62% 60%'];
+
+const learnerFields = { id: true, name: true, githubUsername: true, image: true, xp: true } as const;
+interface Learner {
+  id: string;
+  name: string | null;
+  githubUsername: string | null;
+  image: string | null;
+  xp: number;
+}
+
+const nameOf = (learner: Learner) => learner.name ?? learner.githubUsername ?? 'Anonymous';
 
 export default async function LeaderboardPage() {
   const session = await auth();
   if (!session?.user?.id) return null;
+  const userId = session.user.id;
 
-  const top = await db.user.findMany({
-    orderBy: { xp: 'desc' },
-    take: 10,
-    select: { id: true, name: true, email: true, image: true, xp: true, level: true, isFakeUser: true },
-  });
+  const [top, me] = await Promise.all([
+    db.user.findMany({ orderBy: [{ xp: 'desc' }, { createdAt: 'asc' }], take: TOP, select: learnerFields }),
+    db.user.findUnique({ where: { id: userId }, select: { ...learnerFields, createdAt: true } }),
+  ]);
+  if (!me) return null;
 
-  const myRank = top.findIndex((u) => u.id === session.user!.id) + 1;
+  const place = top.findIndex((learner) => learner.id === userId);
+  const listed = place !== -1;
+  // Outside the top ten: count who's ahead, and find the nearest of them
+  const [ahead, nextUp] = listed
+    ? [place, place > 0 ? top[place - 1]! : null]
+    : await Promise.all([
+        // Ties go to whoever joined first, as in the list
+        db.user.count({
+          where: { OR: [{ xp: { gt: me.xp } }, { xp: me.xp, createdAt: { lt: me.createdAt } }] },
+        }),
+        db.user.findFirst({
+          where: { xp: { gt: me.xp } },
+          orderBy: [{ xp: 'asc' }, { createdAt: 'desc' }],
+          select: learnerFields,
+        }),
+      ]);
+  const rank = ahead + 1;
+  const best = Math.max(1, top[0]?.xp ?? 1);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-8">
-      <div>
-        <h1 className="mb-1 text-2xl font-bold">Leaderboard</h1>
-        <p className="text-sm text-muted-foreground">Top learners by XP — complete lessons and quizzes to climb</p>
-      </div>
+    <>
+      <PageHeader title="Leaderboard">
+        {standing({ me, rank, nextUp, behind: listed ? top[place + 1] : undefined })}
+      </PageHeader>
 
-      {myRank > 0 && (
-        <div className="rounded-2xl border border-brand-violet/30 bg-brand-violet/5 px-5 py-3 text-sm">
-          You are ranked <span className="font-bold text-brand-violet">#{myRank}</span> — keep learning to move up!
-        </div>
+      <ol className="panel overflow-hidden">
+        {top.map((learner, i) => (
+          <Row key={learner.id} learner={learner} rank={i + 1} best={best} isMe={learner.id === userId} />
+        ))}
+        {!listed && (
+          <>
+            <li aria-hidden className="flex justify-center gap-2 py-3">
+              {[0, 1, 2].map((n) => (
+                <span key={n} className="h-2.5 w-2.5 rounded-full bg-track" />
+              ))}
+            </li>
+            <Row learner={me} rank={rank} best={best} isMe />
+          </>
+        )}
+      </ol>
+    </>
+  );
+}
+
+/** One learner on their own line. How far it reaches is their XP against the leader's. */
+function Row({ learner, rank, best, isMe }: { learner: Learner; rank: number; best: number; isMe: boolean }) {
+  const line = isMe ? 'yellow' : OTHER_LINES[(rank - 1) % OTHER_LINES.length];
+  const medal = MEDALS[rank - 1];
+  const share = learner.xp / best;
+
+  return (
+    <li
+      data-line={line}
+      className={cn(
+        'relative grid grid-cols-[2.75rem_1fr_auto] items-center gap-x-3 gap-y-1.5 px-4 py-4 sm:gap-x-5 sm:px-7 md:grid-cols-[3rem_12rem_1fr_6.5rem]',
+        isMe && 'bg-accent',
+      )}
+    >
+      {isMe && <span aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-line" />}
+
+      {medal ? (
+        <span
+          className="grid h-10 w-10 place-items-center rounded-full font-display text-lg font-extrabold text-ink"
+          style={{
+            backgroundColor: `hsl(${medal})`,
+            boxShadow: `0 4px 0 0 color-mix(in srgb, hsl(${medal}) 62%, hsl(var(--ink)))`,
+          }}
+        >
+          {rank}
+        </span>
+      ) : (
+        <span className="w-10 text-center font-display text-lg font-bold text-muted-foreground">{rank}</span>
       )}
 
-      <div className="space-y-2">
-        {top.map((user, idx) => {
-          const rank = idx + 1;
-          const style = RANK_STYLE[rank];
-          const isMe = user.id === session.user!.id;
-          const level = levelFromXp(user.xp);
-          const { pct } = xpProgressInLevel(user.xp, level);
-
-          return (
-            <div
-              key={user.id}
-              className={`flex items-center gap-4 rounded-2xl border bg-gradient-to-r p-4 transition-all ${
-                style ? `${style.bg}` : 'border-border bg-card hover:bg-accent/20'
-              } ${isMe ? 'ring-2 ring-brand-violet/40' : ''}`}
-            >
-              {/* Rank */}
-              <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-sm font-bold ${style ? style.text : 'text-muted-foreground'}`}>
-                {style?.icon ? <style.icon className="h-5 w-5" /> : `#${rank}`}
-              </div>
-
-              {/* Avatar */}
-              <Avatar className="h-10 w-10 flex-shrink-0">
-                <AvatarImage src={user.image ?? undefined} />
-                <AvatarFallback className="bg-g2c-800 text-sm">{(user.name?.[0] ?? '?').toUpperCase()}</AvatarFallback>
-              </Avatar>
-
-              {/* Name + XP bar */}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate font-semibold">{user.isFakeUser ? user.name : (user.name ?? user.email?.split('@')[0] ?? 'Anonymous')}</p>
-                  {isMe && <span className="rounded-full bg-brand-violet px-2 py-0.5 text-[10px] font-bold text-white">YOU</span>}
-                </div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full accent-gradient-bg rounded-full" style={{ width: `${pct}%` }} />
-                  </div>
-                  <span className="flex-shrink-0 text-xs text-muted-foreground">Lv.{level}</span>
-                </div>
-              </div>
-
-              {/* XP */}
-              <div className="flex flex-shrink-0 items-center gap-1 font-bold text-amber-500">
-                <Zap className="h-4 w-4" />
-                {user.xp.toLocaleString()}
-              </div>
-            </div>
-          );
-        })}
-
-        {top.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-border py-16 text-center text-muted-foreground">
-            <Trophy className="mx-auto mb-3 h-8 w-8" />
-            No learners yet — be the first to earn XP!
-          </div>
-        )}
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 font-display text-lg font-bold leading-tight">
+          <span className="truncate">{nameOf(learner)}</span>
+          {isMe && <Badge>You</Badge>}
+        </div>
+        <p className="text-sm text-muted-foreground">Level {levelFromXp(learner.xp)}</p>
       </div>
-    </div>
+
+      <div
+        aria-hidden
+        className="relative col-span-full row-start-2 h-11 [clip-path:inset(-8px_-8px_-8px_0)] md:col-span-1 md:row-start-auto"
+      >
+        <span className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-track" />
+        <span
+          className="absolute inset-y-0 left-0 animate-run"
+          style={{ width: `calc(2.75rem + ${share} * (100% - 2.75rem))`, '--delay': `${0.1 + rank * 0.05}s` } as React.CSSProperties}
+        >
+          <span className="absolute left-0 right-5 top-1/2 h-2.5 -translate-y-1/2 rounded-l-full bg-line" />
+          <Avatar className="absolute right-0 top-0 h-11 w-11 border-4 border-line bg-line">
+            <AvatarImage src={learner.image ?? undefined} alt="" className="rounded-full" />
+            <AvatarFallback className="bg-card font-display font-bold">
+              {nameOf(learner).charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        </span>
+      </div>
+
+      <p className="whitespace-nowrap text-right font-display text-xl font-bold max-md:col-start-3 max-md:row-start-1">
+        {learner.xp.toLocaleString('en-US')} <span className="text-sm font-semibold text-muted-foreground">XP</span>
+      </p>
+    </li>
   );
+}
+
+/** Where you are, and what it takes to move up one place. */
+function standing({
+  me, rank, nextUp, behind,
+}: {
+  me: Learner;
+  rank: number;
+  nextUp: Learner | null;
+  behind?: Learner;
+}): string {
+  if (me.xp === 0) return 'Finish a lesson or answer a quiz to get your line moving.';
+  if (nextUp) {
+    const needed = nextUp.xp - me.xp + 1;
+    return `You’re ${ordinal(rank)}. Another ${needed.toLocaleString('en-US')} XP takes you past ${nameOf(nextUp)}.`;
+  }
+  if (behind) {
+    const lead = me.xp - behind.xp;
+    return lead > 0
+      ? `You’re in the lead, ${lead.toLocaleString('en-US')} XP ahead of ${nameOf(behind)}.`
+      : `You’re level with ${nameOf(behind)} at the top.`;
+  }
+  return 'You’re the only one here so far.';
 }

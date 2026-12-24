@@ -1,63 +1,81 @@
+import Link from 'next/link';
+import { Flame, LogOut } from 'lucide-react';
+import { LogoMark } from '@/components/brand/Logo';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Button } from '@/components/ui/button';
 import { auth, signOut } from '@/lib/auth';
 import { db } from '@/lib/db/client';
-import { Button } from '@/components/ui/button';
-import { Flame } from 'lucide-react';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { currentStreak } from '@/lib/utils/streak';
+import { xpProgressInLevel } from '@/lib/utils/xp';
 
-interface TopBarProps {
-  user: { name?: string | null; email?: string | null; image?: string | null };
-}
-
-export async function TopBar({ user: _user }: TopBarProps) {
+export async function TopBar() {
   const session = await auth();
   if (!session?.user?.id) return null;
 
-  const dbUser = await db.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { xp: true, level: true, streak: true },
+    select: { xp: true, level: true, streak: true, lastActiveAt: true },
   });
 
-  const xp = dbUser?.xp ?? 0;
-  const level = dbUser?.level ?? 1;
-  const streak = dbUser?.streak ?? 0;
-  const xpForCurrentLevel = (level - 1) * 500;
-  const xpProgress = ((xp - xpForCurrentLevel) / 500) * 100;
+  const level = user?.level ?? 1;
+  const streak = user ? currentStreak(user) : 0;
+  const { current, needed, pct } = xpProgressInLevel(user?.xp ?? 0, level);
 
   return (
-    <header className="border-b border-border bg-card px-6 py-3 flex items-center justify-between">
-      {/* XP Progress */}
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-full bg-g2c-600 flex items-center justify-center text-xs font-bold text-white">
-            {level}
-          </div>
-          <div className="w-32 h-1.5 bg-muted rounded-full overflow-hidden">
-            <div
-              className="h-full bg-g2c-500 rounded-full xp-fill"
-              style={{ width: `${Math.min(100, xpProgress)}%` }}
-            />
-          </div>
-          <span className="text-xs text-muted-foreground">{xp} XP</span>
+    <header className="sticky top-0 z-30 border-b-2 border-border bg-background px-5 sm:px-8">
+      <div className="mx-auto flex h-[68px] max-w-[1120px] items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-4">
+          <Link href="/dashboard" className="rounded-lg lg:hidden" aria-label="Gitpath dashboard">
+            <LogoMark />
+          </Link>
+
+          {/* This level, a line, and the next one */}
+          <p className="flex items-center gap-3">
+            <span className="sr-only">
+              Level {level}, {current} of {needed} XP towards level {level + 1}.
+            </span>
+            <span aria-hidden data-line="yellow" className="flex items-center">
+              <span className="relative z-10 grid h-9 min-w-9 place-items-center rounded-full bg-line px-1.5 font-display text-base font-extrabold text-line-foreground">
+                {level}
+              </span>
+              <span className="relative -mx-1 h-2.5 w-20 bg-track sm:w-40">
+                <span className="grow-x absolute inset-0 bg-line" style={{ transform: `scaleX(${pct / 100})` }} />
+              </span>
+              <span className="relative z-10 grid h-7 min-w-7 place-items-center rounded-full border-4 border-track bg-background px-0.5 font-display text-xs font-bold text-muted-foreground">
+                {level + 1}
+              </span>
+            </span>
+            <span aria-hidden className="hidden whitespace-nowrap text-sm text-muted-foreground md:block">
+              {needed - current} XP to go
+            </span>
+          </p>
+
+          {streak > 0 && (
+            <p
+              data-line="tomato"
+              className="flex items-center gap-1.5 rounded-full bg-line px-3 py-1 font-display text-sm font-bold text-line-foreground"
+            >
+              <Flame className="h-4 w-4" strokeWidth={2.75} />
+              {streak}
+              <span className="sr-only">day streak</span>
+            </p>
+          )}
         </div>
 
-        {streak > 0 && (
-          <div className="flex items-center gap-1 text-xp text-sm font-medium">
-            <Flame className="w-4 h-4" />
-            <span>{streak}d</span>
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2">
-        <ThemeToggle />
-        <form action={async () => {
-          'use server';
-          await signOut({ redirectTo: '/' });
-        }}>
-          <Button type="submit" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
-            Sign out
-          </Button>
-        </form>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <form
+            action={async () => {
+              'use server';
+              await signOut({ redirectTo: '/' });
+            }}
+          >
+            <Button type="submit" variant="ghost" size="sm" className="h-10 px-2.5 sm:px-3.5">
+              <LogOut />
+              <span className="max-sm:sr-only">Sign out</span>
+            </Button>
+          </form>
+        </div>
       </div>
     </header>
   );

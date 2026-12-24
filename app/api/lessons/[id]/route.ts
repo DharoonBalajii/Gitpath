@@ -1,8 +1,9 @@
-// GET /api/lessons/[id] — get full lesson content
+// GET /api/lessons/[id] — get a lesson, with its questions but not their answers
 
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { readableBy } from '@/lib/queries/repository-access';
 import type { APIResponse } from '@/lib/types/index';
 
 export const dynamic = 'force-dynamic';
@@ -19,9 +20,13 @@ export async function GET(
   const { id } = await params;
 
   const lesson = await db.lesson.findUnique({
-    where: { id },
+    where: { id, module: { course: { repository: readableBy(session.user.id) } } },
     include: {
-      quizzes: { orderBy: { id: 'asc' } },
+      // Without the answers. POST /api/answers says whether one is right.
+      quizzes: {
+        orderBy: { order: 'asc' },
+        select: { id: true, type: true, question: true, options: true, codeContext: true, difficulty: true, xpReward: true, pattern: true },
+      },
       module: {
         select: {
           title: true,

@@ -2,12 +2,17 @@
   "name": "gitpath",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
+    "db:local": "node scripts/dev-db.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:prod": "prisma migrate deploy",
@@ -16,13 +21,17 @@
     "db:studio": "prisma studio",
     "worker:start": "tsx workers/index.ts",
     "worker:dev": "tsx watch workers/index.ts",
+    "ai:check": "tsx scripts/ai-check.ts",
+    "patterns:build": "tsx scripts/build-patterns.ts",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@auth/prisma-adapter": "^2.7.2",
     "@clerk/nextjs": "^7.5.6",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@prisma/client": "^5.22.0",
     "@radix-ui/react-accordion": "^1.2.3",
     "@radix-ui/react-alert-dialog": "^1.1.4",
@@ -50,22 +59,23 @@
     "glob": "^11.0.0",
     "ioredis": "^5.4.2",
     "lucide-react": "^0.474.0",
-    "mermaid": "^11.15.0",
     "next": "15.1.3",
     "next-auth": "5.0.0-beta.25",
     "next-themes": "^0.4.6",
     "openai": "^4.77.3",
     "posthog-js": "^1.391.2",
     "prisma": "^5.22.0",
+    "quickjs-emscripten-core": "^0.32.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "react-markdown": "^9.0.1",
     "recharts": "^2.15.0",
     "remark-gfm": "^4.0.1",
     "resend": "^6.14.0",
-    "simple-git": "^3.27.0",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "tar": "^8.1.12",
+    "tree-sitter-wasms": "^0.1.13",
     "ts-morph": "^24.0.0",
     "web-tree-sitter": "^0.24.7",
     "zod": "^3.24.1",
@@ -89,8 +99,7 @@
     "vitest": "^2.1.8"
   },
   "prisma": {
-    "seed": "tsx prisma/seed.ts",
-    "db:local": "node scripts/dev-db.mjs"
+    "seed": "tsx prisma/seed.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

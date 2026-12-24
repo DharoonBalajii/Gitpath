@@ -1,63 +1,52 @@
-import { Zap, Flame, BookOpen, GitBranch } from 'lucide-react';
+import { CountUp } from '@/components/motion/CountUp';
 import { xpProgressInLevel } from '@/lib/utils/xp';
 
 interface StatsCardsProps {
   xp: number;
   level: number;
-  streak: number;
-  completedLessons: number;
-  enrolledCourses: number;
+  /** Up to three numbers for the bottom row */
+  totals: { value: number; label: string }[];
 }
 
-export function StatsCards({ xp, level, streak, completedLessons, enrolledCourses }: StatsCardsProps) {
+/** XP, level and totals. Level progress is a line from this level to the next. */
+export function StatsCards({ xp, level, totals }: StatsCardsProps) {
   const { current, needed, pct } = xpProgressInLevel(xp, level);
 
-  const stats = [
-    {
-      icon: Zap, label: 'Total XP', value: xp.toLocaleString(),
-      sub: `Level ${level} · ${current}/${needed} XP`,
-      gradient: 'from-brand-indigo to-brand-violet',
-      progress: pct,
-    },
-    {
-      icon: Flame, label: 'Current streak', value: `${streak}d`,
-      sub: streak > 0 ? 'Keep it up!' : 'Start learning today',
-      gradient: 'from-amber-500 to-orange-500',
-    },
-    {
-      icon: BookOpen, label: 'Lessons done', value: completedLessons.toString(),
-      sub: 'Total completed',
-      gradient: 'from-emerald-500 to-teal-500',
-    },
-    {
-      icon: GitBranch, label: 'Courses', value: enrolledCourses.toString(),
-      sub: 'Enrolled',
-      gradient: 'from-brand-fuchsia to-brand-cyan',
-    },
-  ];
-
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      {stats.map((stat) => (
-        <div key={stat.label} className="glow-hover rounded-2xl gradient-border glass-card p-4">
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className={`w-9 h-9 rounded-lg bg-gradient-to-br ${stat.gradient} flex items-center justify-center shadow-lg`}>
-              <stat.icon className="w-4.5 h-4.5 text-white" />
-            </div>
-            <span className="text-xs text-muted-foreground">{stat.label}</span>
+    <div>
+      <p className="font-display text-5xl font-extrabold leading-none tracking-tight">
+        <CountUp value={xp} />
+        <span className="ml-2 text-2xl font-bold text-muted-foreground">XP</span>
+      </p>
+
+      <div className="mt-6 flex items-center" aria-hidden data-line="yellow">
+        <span className="relative z-10 grid h-11 min-w-11 place-items-center rounded-full bg-line px-2 font-display text-lg font-extrabold text-line-foreground">
+          {level}
+        </span>
+        <span className="relative -mx-1 h-3 flex-1 bg-track">
+          <span
+            className="grow-x absolute inset-0 bg-line"
+            style={{ transform: `scaleX(${pct / 100})`, '--delay': '0.35s' } as React.CSSProperties}
+          />
+        </span>
+        <span className="relative z-10 grid h-9 min-w-9 place-items-center rounded-full border-[5px] border-track bg-card px-1 font-display text-sm font-bold text-muted-foreground">
+          {level + 1}
+        </span>
+      </div>
+      <p className="mt-3 text-muted-foreground">
+        Level {level}. {(needed - current).toLocaleString('en-US')} XP to level {level + 1}.
+      </p>
+
+      <dl className="mt-6 grid grid-cols-3 gap-2 border-t-2 border-border pt-5">
+        {totals.map((item) => (
+          <div key={item.label} className="flex flex-col-reverse justify-end">
+            <dt className="text-sm leading-tight text-muted-foreground">{item.label}</dt>
+            <dd className="font-display text-2xl font-bold">
+              <CountUp value={item.value} />
+            </dd>
           </div>
-          <div className="text-2xl font-bold mb-0.5">{stat.value}</div>
-          <div className="text-xs text-muted-foreground mb-2">{stat.sub}</div>
-          {stat.progress != null && (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={`h-full rounded-full bg-gradient-to-r ${stat.gradient} transition-all duration-700`}
-                style={{ width: `${stat.progress}%` }}
-              />
-            </div>
-          )}
-        </div>
-      ))}
+        ))}
+      </dl>
     </div>
   );
 }
