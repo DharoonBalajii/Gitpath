@@ -5,6 +5,7 @@ import type { Bundle } from '../logic/code/bundle';
 import type { LogicTarget } from '../logic/code/select';
 import type { PatternId } from '../logic/patterns/catalogue';
 import type { LogicRun } from '../logic/questions';
+import type { Symptom } from '../logic/types';
 import type { ArchitecturalDecision, CodeSnippet } from '../types/index';
 
 /** Lesson.logic: everything about the function that a lesson explains */
@@ -59,6 +60,8 @@ export interface QuizDetails {
   line: number | null;
   /** The step in the lesson's demo that shows the answer */
   seeAt: { sample: number; step: number } | null;
+  /** How the mistake in `codeContext` shows, if it has one */
+  symptom?: Symptom;
 }
 
 /** What writing a lesson fills in. Fields that a kind of lesson doesn't have stay as they are. */

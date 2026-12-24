@@ -16,7 +16,7 @@ import { auth } from '@/lib/auth';
 import { ideasOf, solvedProblems, type KnownIdea } from '@/lib/learning/ideas';
 import { LEVEL_NAMES } from '@/lib/learning/levels';
 import { scoreOf } from '@/lib/learning/mastery';
-import { libraryQuestions, toPublic } from '@/lib/learning/questions';
+import { libraryQuestions, PRACTICE_ONLY, toPublic } from '@/lib/learning/questions';
 import { problemsFor } from '@/lib/learning/recommend';
 import { exampleOf } from '@/lib/logic/patterns/bank';
 import { FAMILIES, familyOf, isPatternId, patternById, PATTERNS, type Pattern } from '@/lib/logic/patterns/catalogue';
@@ -90,7 +90,7 @@ export default async function IdeaPage({ params }: Props) {
           </Section>
 
           <Section id="quiz" title="Questions" intro="Can you tell what it will do before it does it?">
-            <QuizBlock questions={libraryQuestions(id).map(toPublic)} isGuest={!userId} />
+            <QuizBlock questions={libraryQuestions(id).filter((q) => !PRACTICE_ONLY.includes(q.type)).map(toPublic)} isGuest={!userId} />
           </Section>
 
           {lessons.length > 0 && (

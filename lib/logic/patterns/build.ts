@@ -3,6 +3,7 @@
  * The result is saved in bank.json, so nothing has to be compiled or run to show a pattern.
  */
 
+import { findBug } from '../find-bug';
 import { makeRunnable } from '../run/probe';
 import { run } from '../run/sandbox';
 import { makeQuestions, spotPattern, type LogicRun, type PlacedQuestion } from '../questions';
@@ -25,7 +26,9 @@ export async function buildPattern(pattern: Pattern): Promise<PatternEntry> {
   }
   const code = { ...runnable, samples };
   const wrong = pattern.example.samples.map((sample) => sample.wrong);
-  return { run: code, questions: [...(await makeQuestions(code, 5, { wrong })), spotPattern(pattern)] };
+  const questions = await makeQuestions(code, 5, { wrong });
+  const bug = await findBug(code, questions.find((q) => q.kind === 'WHAT_IF')?.line);
+  return { run: code, questions: [...questions, spotPattern(pattern), ...(bug ? [bug] : [])] };
 }
 
 export async function buildBank(): Promise<PatternBank> {

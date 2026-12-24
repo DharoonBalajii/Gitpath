@@ -14,9 +14,10 @@ export const PRELUDE = String.raw`
 (() => {
   'use strict';
   const MAX_STEPS = ${MAX_STEPS}, MAX_PROBES = ${MAX_PROBES}, MAX_DEPTH = ${MAX_DEPTH};
-  const steps = [];
-  const calls = [{ name: '', depth: -1, seen: new Map() }];
-  let current = 0, probes = 0, line = 1, truncated = false, stopped = null;
+  const steps = [], starts = [];
+  const calls = [{ name: '', depth: -1, seen: new Map(), by: 0 }];
+  // The call that did something last, and the one whose code runs now. They differ while a function waits.
+  let current = 0, running = 0, probes = 0, line = 1, truncated = false, stopped = null;
 
   // Kept from before the code runs, in case it replaces them
   const { stringify } = JSON;
@@ -110,26 +111,52 @@ export const PRELUDE = String.raw`
     steps.push(step);
   }
 
+  /** Whose code goes on when a call ends or waits. Once it has waited, that code has gone on already. */
+  const callerOf = (call) => (calls[call].hasWaited ? 0 : calls[call].by);
+
   const probe = {
     enter(at, name, vars) {
       const depth = calls[current].depth + 1;
       if (depth > MAX_DEPTH) stop('It never finishes: it keeps calling itself');
-      calls.push({ name, depth, seen: new RealMap(), from: current });
+      calls.push({ name, depth, seen: new RealMap(), from: current, by: running });
       const call = calls.length - 1;
+      running = call;
       record('enter', call, at, vars);
       return call;
     },
-    leave(call) { current = calls[call].from ?? 0; },
+    leave(call) {
+      current = calls[call].from ?? 0;
+      running = callerOf(call);
+      // A small function in it can still run later on
+      calls[call].line = calls[call].part = 0;
+    },
+    /** Gives back the call, so that it can go in front of another probe */
+    start(call, at, to, isPart) {
+      const own = calls[call];
+      // In 'if (…) return x;' it's still the same line that runs
+      if (at !== own.line && at !== own.part && !truncated) starts.push({ line: at, to, call, step: steps.length, isPart });
+      own.part = isPart ? at : 0;
+      if (isPart) return call;
+      own.line = at;
+      return (running = call);
+    },
     line(call, at, vars) { record('line', call, at, vars); },
     each(call, at, vars) { record('each', call, at, vars); },
     check(call, at, value, vars) { record('check', call, at, vars, value ? 'true' : 'false'); return value; },
     pick(call, at, value, vars) { record('check', call, at, vars, show(value)); return value; },
     ret(call, at, value, vars) { record('return', call, at, vars, show(value)); return value; },
     raise(call, at, error, vars) { record('throw', call, at, vars, show(error)); return error; },
-    wait(call, at, value) { record('wait', call, at); return value; },
+    wait(call, at, value, isPart) {
+      record('wait', call, at);
+      // One in a small function doesn't stop the code around it
+      if (!isPart) { running = callerOf(call); calls[call].hasWaited = true; }
+      return value;
+    },
+    /** It's done waiting, and the rest of the line can call something */
+    back(call, value) { running = call; return value; },
     callback(from, at, name, value, vars) {
       const depth = calls[from].depth + 1;
-      calls.push({ name, depth, seen: new RealMap(), from });
+      calls.push({ name, depth, seen: new RealMap(), from, by: from });
       record('callback', calls.length - 1, at, vars, show(value));
       current = from;
       return value;
@@ -206,7 +233,7 @@ export const PRELUDE = String.raw`
       if (timer.every === null) timers.delete(id);
       else timer.at += timer.every;
       if (passed > 0) record('time', 0, line, undefined, String(passed));
-      current = 0;
+      current = running = 0;
       timer.run();
       return true;
     },
@@ -217,6 +244,7 @@ export const PRELUDE = String.raw`
         calls: calls.map(({ name, depth }) => ({ name, depth })),
         outcome: outcome ?? { kind: 'stopped', text: 'It never finishes: it is waiting for something that never comes' },
         truncated,
+        ...(starts.length && { starts, callers: calls.map((call) => call.by) }),
       });
     },
   };

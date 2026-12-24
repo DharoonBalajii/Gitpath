@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AIError, generateJson } from '../ai';
 import { bundle } from '../logic/code/bundle';
 import { findLogic } from '../logic/code/select';
-import { basicLogicLesson, writeLogicLesson } from './logic';
+import { exampleOf } from '../logic/patterns/bank';
+import { PATTERNS } from '../logic/patterns/catalogue';
+import { basicLogicLesson, quizFrom, writeLogicLesson } from './logic';
 import type { LogicContent, WritingContext } from './types';
 import type { WrittenLogic } from './schemas';
 
@@ -81,12 +83,30 @@ describe('a lesson about a function', () => {
     answerWith({});
     const { quizzes } = await writeLogicLesson(await contentOf(TALLY), context);
     expect(quizzes[0]).toMatchObject({ type: 'SPOT_PATTERN', pattern: 'counting' });
-    expect(quizzes.at(-1)).toMatchObject({ type: 'WHY', correctAnswer: question.right });
-    expect(quizzes.length).toBeGreaterThanOrEqual(4);
+    expect(quizzes.find((q) => q.type === 'WHY')).toMatchObject({ correctAnswer: question.right });
+    expect(quizzes.length).toBeGreaterThanOrEqual(5);
     for (const quiz of quizzes) {
       expect(quiz.options).toContain(quiz.correctAnswer);
       expect(new Set(quiz.options).size).toBe(quiz.options.length);
       expect(quiz.details.notes).toHaveLength(quiz.options.length);
+    }
+  });
+
+  it('comes with a bug to find, for later', async () => {
+    answerWith({});
+    const { quizzes, logic } = await writeLogicLesson(await contentOf(TALLY), context);
+    const bug = quizzes.at(-1)!;
+    const { code, samples } = logic!.demo!.run;
+    expect(bug).toMatchObject({ type: 'FIND_BUG', pattern: 'counting', details: { optionsAreCode: true, line: null, seeAt: null } });
+    expect(bug.codeContext).not.toBe(code);
+    expect(bug.codeContext!.split('\n')).toHaveLength(code.split('\n').length);
+    const { call, expected, actual } = bug.details.symptom!;
+    expect(samples.find((s) => s.call === call)!.trace.outcome.text).toBe(expected);
+    expect(actual.text).not.toBe(expected);
+    // The rest are about the code as it is
+    for (const { type, codeContext, details } of quizzes.slice(0, -1)) {
+      expect(details.symptom).toBeUndefined();
+      if (type !== 'SPOT_PATTERN' && type !== 'WHY') expect(codeContext).toBe(code);
     }
   });
 
@@ -128,8 +148,9 @@ describe('a function that can’t be run as it is', () => {
 
   it('gets a small version of it', async () => {
     answerWith({ lesson: { demo: rewrite } });
-    const { logic } = await writeLogicLesson(await contentOf(NEEDS_DATABASE), context);
+    const { logic, quizzes } = await writeLogicLesson(await contentOf(NEEDS_DATABASE), context);
     expect(logic!.demo!.origin).toBe('rewrite');
+    expect(quizzes.at(-1)!.type).toBe('FIND_BUG');
     expect(asked()).not.toContain('fix-example');
   });
 
@@ -148,6 +169,15 @@ describe('a function that can’t be run as it is', () => {
     expect(asked().filter((task) => task === 'fix-example')).toHaveLength(1);
     expect(quizzes.length).toBeGreaterThanOrEqual(4);
   });
+
+  it('has no bug to find next to that example, whatever the idea is', async () => {
+    const { target } = await contentOf(NEEDS_DATABASE);
+    for (const idea of PATTERNS) {
+      const quizzes = await quizFrom({ target }, { origin: 'example', run: exampleOf(idea.id).run }, idea);
+      expect(quizzes.length, idea.id).toBeGreaterThanOrEqual(1);
+      expect(quizzes.map((q) => q.type), idea.id).not.toContain('FIND_BUG');
+    }
+  });
 });
 
 describe('without AI', () => {
@@ -164,6 +194,7 @@ describe('without AI', () => {
     expect(lesson.logic!.demo!.origin).toBe('example');
     expect(lesson.logic!.steps[0]).toMatchObject({ from: 4, to: 4 });
     expect(lesson.quizzes.length).toBeGreaterThanOrEqual(3);
+    expect(lesson.quizzes.map((q) => q.type)).not.toContain('FIND_BUG');
     expect(generateJson).not.toHaveBeenCalled();
   });
 });

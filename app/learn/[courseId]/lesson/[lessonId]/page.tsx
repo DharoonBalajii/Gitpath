@@ -17,7 +17,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
 import { solvedProblems } from '@/lib/learning/ideas';
 import { scoreOf } from '@/lib/learning/mastery';
-import { fromQuiz, toPublic } from '@/lib/learning/questions';
+import { fromQuiz, PRACTICE_ONLY, toPublic } from '@/lib/learning/questions';
 import { problemsFor } from '@/lib/learning/recommend';
 import type { LogicContent } from '@/lib/lessons/types';
 import { writeAhead } from '@/lib/lessons/write';
@@ -51,7 +51,7 @@ export default async function LessonPage({ params }: Props) {
   const [lesson, course] = await Promise.all([
     db.lesson.findUnique({
       where: { id: lessonId },
-      include: { quizzes: { orderBy: [{ order: 'asc' }, { id: 'asc' }] } },
+      include: { quizzes: { where: { type: { notIn: PRACTICE_ONLY } }, orderBy: [{ order: 'asc' }, { id: 'asc' }] } },
     }),
     db.course.findUnique({
       where: { id: courseId, repository: readableBy(userId) },

@@ -46,6 +46,26 @@ export interface Trace {
   outcome: Outcome;
   /** The code did more than was kept */
   truncated: boolean;
+  /** Only if the code was probed for it */
+  starts?: LineStart[];
+  /**
+   * Goes with `starts`: for each call, the one whose code made it, or 0 if that isn't known.
+   * A small function belongs to the call it's written in.
+   */
+  callers?: number[];
+}
+
+/** A step comes when a line is done. An error can end a line before that, so this says when it started. */
+export interface LineStart {
+  line: number;
+  /** The last line of the statement that starts there, without what's inside an `if` or a loop */
+  to: number;
+  /** Which call it belongs to, as in a step */
+  call: number;
+  /** The index of the next step */
+  step: number;
+  /** Only a piece of a statement that started above, such as `.filter((x) => x > 2)` on a line of its own */
+  isPart: boolean;
 }
 
 export interface Outcome {
@@ -77,6 +97,7 @@ export type QuestionKind =
   | 'WHAT_IF'
   | 'LOOP_COUNT'
   | 'NEXT_LINE'
+  | 'FIND_BUG'
   | 'SPOT_PATTERN';
 
 /** A question whose answer came from running the code */
@@ -95,4 +116,14 @@ export interface LogicQuestion {
   line?: number;
   /** Options and answers are code, not sentences */
   optionsAreCode: boolean;
+  /** Only for FIND_BUG, which has a mistake in the code to show */
+  bug?: { code: string; symptom: Symptom };
+}
+
+/** What a mistake does to an example */
+export interface Symptom {
+  call: string;
+  /** What it should return */
+  expected: string;
+  actual: Outcome;
 }

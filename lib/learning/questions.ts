@@ -7,7 +7,7 @@
  *   p:<idea>:<kind>     a question about the example of an idea, from the pattern library
  */
 
-import type { Lesson, Quiz } from '@prisma/client';
+import type { Lesson, Quiz, QuizType } from '@prisma/client';
 import { db } from '../db/client';
 import type { LogicContent, QuizDetails } from '../lessons/types';
 import { exampleOf } from '../logic/patterns/bank';
@@ -31,6 +31,9 @@ export interface FullQuestion extends Question {
 }
 
 const LIBRARY_XP = 5;
+
+/** A lesson, or the page of an idea, shows the right code. There would be nothing left to find. */
+export const PRACTICE_ONLY: QuizType[] = ['FIND_BUG'];
 
 /** Null if there is no such question, or if it belongs to a project that they may not see. */
 export async function findQuestion(key: string, userId: string | null): Promise<FullQuestion | null> {
@@ -58,15 +61,16 @@ function fromLibrary(pattern: PatternId, code: string, q: PlacedQuestion): FullQ
     question: q.question,
     options: q.options,
     optionsAreCode: q.optionsAreCode,
-    code,
+    code: q.bug?.code ?? code,
     language: 'javascript',
     call: q.call,
     line: q.line ?? null,
+    symptom: q.bug?.symptom ?? null,
     xp: LIBRARY_XP,
     answer: q.options[q.answer]!,
     notes: q.notes,
     explanation: q.explanation,
-    seeAt: q.kind === 'SPOT_PATTERN' ? null : { sample: q.sample, step: q.step },
+    seeAt: q.kind === 'SPOT_PATTERN' || q.bug ? null : { sample: q.sample, step: q.step },
     pattern,
     concepts: [],
     quizId: null,
@@ -90,6 +94,7 @@ export function fromQuiz(quiz: Quiz, lesson: Pick<Lesson, 'conceptsCovered' | 'l
     language: (isTheirCode ? logic?.target.language : logic?.demo?.run.language) ?? 'typescript',
     call: details?.call ?? null,
     line: details?.line ?? null,
+    symptom: details?.symptom ?? null,
     xp: quiz.xpReward,
     // Older ones may only have the letter of the right option
     answer: options.find((option) => isCorrectOption(option, quiz.correctAnswer)) ?? quiz.correctAnswer,
@@ -103,6 +108,6 @@ export function fromQuiz(quiz: Quiz, lesson: Pick<Lesson, 'conceptsCovered' | 'l
 }
 
 /** Lists the fields one by one, so that nothing gives the answer away by accident. */
-export function toPublic({ key, type, question, options, optionsAreCode, code, language, call, line, xp }: FullQuestion): Question {
-  return { key, type, question, options, optionsAreCode, code, language, call, line, xp };
+export function toPublic({ key, type, question, options, optionsAreCode, code, language, call, line, symptom, xp }: FullQuestion): Question {
+  return { key, type, question, options, optionsAreCode, code, language, call, line, symptom, xp };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PATTERNS } from '../patterns/catalogue';
-import { makeRunnable } from './probe';
+import { addProbes, makeRunnable } from './probe';
 import { run } from './sandbox';
 
 const follow = (code: string, call: string) => run(makeRunnable(code).probed, call);
@@ -74,7 +74,68 @@ describe('probes', () => {
   it.each(PATTERNS.map((p) => [p.id, p] as const))('leave what %s does alone', async (_, { example }) => {
     const { probed } = makeRunnable(example.code, 'javascript');
     for (const { call } of example.samples) {
-      expect((await run(probed, call)).outcome).toEqual((await run(example.code, call)).outcome);
+      const trace = await run(probed, call);
+      expect(trace.outcome).toEqual((await run(example.code, call)).outcome);
+      const { starts, callers, ...rest } = await run(addProbes(example.code, 'javascript', true), call);
+      expect(rest).toEqual(trace);
+      expect(starts?.length).toBeGreaterThan(0);
+      expect(callers).toHaveLength(trace.calls.length);
     }
+  });
+
+  it('can also say when lines start, even if an error ends one halfway', async () => {
+    const code = 'function read(text) {\n  try {\n    return JSON.parse(text);\n  } catch {\n    return null;\n  }\n}';
+    const { steps, starts } = await run(addProbes(code, 'javascript', true), 'read("{")');
+    expect(steps.map((s) => s.line)).not.toContain(3);
+    expect(starts?.map((s) => s.line)).toEqual([2, 3, 5]);
+  });
+
+  it('can also say when the pieces of a longer statement start', async () => {
+    const code = 'function big(list) {\n  return list\n    .filter((n) => n > 2)\n    .map((n) => n * 2);\n}';
+    const { starts } = await run(addProbes(code, 'javascript', true), 'big([1, 3])');
+    expect(starts).toMatchObject([
+      { line: 2, to: 4, isPart: false },
+      { line: 3, to: 3, isPart: true },
+      { line: 4, to: 4, isPart: true },
+    ]);
+  });
+
+  it('can also say which call made another, even if several wait at the same time', async () => {
+    const code = `async function load(id) {
+  return ' name ' + id;
+}
+function tidy(name) {
+  return name.trim();
+}
+function loadAll(ids) {
+  return Promise.all(ids.map(async (id) => {
+    const name = tidy(await load(id));
+    return name;
+  }));
+}
+const loadShort = (ids) => {
+  return Promise.all(ids.map(async (id) => tidy(await load(id))));
+};`;
+    const callersIn = async (call: string) => {
+      const { steps, calls, callers } = await run(addProbes(code, 'javascript', true), call);
+      return steps.flatMap(({ kind, call }) => (kind === 'enter' ? [`${call} ${calls[call]!.name} from ${callers![call]}`] : []));
+    };
+    expect(await callersIn('loadAll([1, 2])')).toEqual([
+      '1 loadAll from 0',
+      '2 the inner function from 1',
+      '3 load from 2',
+      '4 the inner function from 1',
+      '5 load from 4',
+      '6 tidy from 2',
+      '7 tidy from 4',
+    ]);
+    // A small function has no call of its own, so once it has waited there's no telling who it belongs to
+    expect(await callersIn('loadShort([1, 2])')).toEqual([
+      '1 loadShort from 0',
+      '2 load from 1',
+      '3 load from 1',
+      '4 tidy from 0',
+      '6 tidy from 0',
+    ]);
   });
 });

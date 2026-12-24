@@ -144,11 +144,16 @@ lib/logic/              The logic engine. Nothing in here uses AI.
   code/select.ts          Picks the functions of a project that are worth a lesson.
   code/bundle.ts          Takes a function out of its file, with what it needs, to run it.
   code/pasted.ts, name.ts Finds out what language pasted code is in, and what to call it.
-  run/probe.ts            Puts probes into code that report each step.
+  run/probe.ts            Puts probes into code that report each step. For a bug to find,
+                          they also report when a line starts, as an error can end it halfway,
+                          and which call made another.
   run/sandbox.ts          Runs it in QuickJS (WebAssembly), without network or files, and
                           with limits on time, steps and memory.
   run/edits.ts            Small changes for "what if" questions, such as `<` for `<=`.
   follow.ts               Turns a recorded run into what the step player shows.
+  find-bug.ts             "We broke one line. Which one?" Makes a mistake with run/edits.ts,
+                          and tries small changes to the other lines on offer, to be sure
+                          that none of them could be the wrong one.
   questions.ts            Makes questions out of a run. The answers are always right,
                           because they are what happened.
   patterns/catalogue.ts   The 37 ideas: explanation, example, and matching problems.
@@ -178,7 +183,8 @@ lib/lessons/prompts.ts, schemas.ts  What the AI is told, and the form of its ans
 
 lib/learning/           What people know. answer.ts marks an answer, mastery.ts has the
                         levels and when to ask again, practice.ts picks questions, and
-                        recommend.ts picks LeetCode problems.
+                        recommend.ts picks LeetCode problems. Bugs to find are only asked
+                        about in practice: lessons and the pages of ideas show the right code.
 
 lib/course/create.ts    Makes a course for a repository.
 lib/course/outline.ts   Plans its chapters and lessons, with one AI call or without AI.
@@ -290,7 +296,9 @@ app/(app)/dashboard/page.tsx  Main dashboard (/dashboard). Shows:
 app/(app)/paste/page.tsx      Paste some code and get lessons about it (/paste).
 
 app/(app)/practice/page.tsx   A round of questions (/practice): first what the user is about
-                              to forget, then something new. LeetCode problems to go with it.
+                              to forget, then something new. Every third new one is a bug to
+                              find, in their own code if they have finished a lesson about it.
+                              LeetCode problems to go with it.
 
 app/(app)/explore/page.tsx    Repository list page (/explore). Shows the same repos
                               as the dashboard list view. Scoped to session.user.id.
@@ -474,6 +482,8 @@ components/lesson/
   LessonEnd.tsx             The quiz and the finish panel. Handles the "complete lesson"
                             API call on quiz finish, retries, and the celebration.
   QuizBlock.tsx             The quiz. quiz-marking.ts sends the answers to /api/answers.
+  SymptomTable.tsx          For a bug to find: the example, what it should return, and what
+                            it does return.
   LearnMore.tsx             "Learn More" modal that opens when a concept chip is
                             clicked. Shows: What is it / Why it matters / Real world /
                             Go deeper. Has a built-in knowledge base for common concepts.

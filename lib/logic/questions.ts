@@ -7,7 +7,7 @@
  */
 
 import { PATTERNS, type Pattern } from './patterns/catalogue';
-import { possibleEdits, type Edit } from './run/edits';
+import { possibleEdits, type Edit, type EditKind } from './run/edits';
 import { addProbes } from './run/probe';
 import { run } from './run/sandbox';
 import type { LogicQuestion, Outcome, RunnableCode, SampleRun, Trace } from './types';
@@ -28,7 +28,7 @@ export interface Option {
   note: string | null;
 }
 
-const OPTIONS = 4;
+export const OPTIONS = 4;
 /** Longer values are too much to compare at a glance */
 const MAX_OPTION_LENGTH = 90;
 /** Longer calls are shown on their own, not in the middle of a sentence */
@@ -70,9 +70,9 @@ export async function makeQuestions(code: LogicRun, limit = 4, extras: Extras = 
   return questions.filter((q) => kept.has(q));
 }
 
-async function tryEdits({ code, language, samples }: LogicRun): Promise<TriedEdit[]> {
+export async function tryEdits({ code, language, samples }: LogicRun, kinds?: EditKind[]): Promise<TriedEdit[]> {
   const tried: TriedEdit[] = [];
-  for (const edit of spread(possibleEdits(code, language), MAX_EDITS)) {
+  for (const edit of spread(possibleEdits(code, language, kinds), MAX_EDITS)) {
     try {
       const probed = addProbes(edit.code, language);
       const outcomes: Outcome[] = [];
@@ -416,7 +416,7 @@ function nearMisses(right: string, code: string): Option[] {
 
 /* ── Words ─────────────────────────────────────────────────────────── */
 
-function say(outcome: Outcome): string {
+export function say(outcome: Outcome): string {
   if (outcome.kind === 'stopped') return 'It never finishes';
   return outcome.kind === 'error' ? `An error: ${withoutType(outcome.text)}` : outcome.text;
 }
@@ -471,7 +471,7 @@ function ordinal(n: number): string {
   return `${n}${last === 1 ? 'st' : last === 2 ? 'nd' : last === 3 ? 'rd' : 'th'}`;
 }
 
-function list(parts: string[]): string {
+export function list(parts: string[]): string {
   return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
@@ -492,7 +492,7 @@ function known(trace: Trace, at: number): Record<string, string> {
 }
 
 /** How many times the line of step `at` has been reached by then */
-function countOf(trace: Trace, at: number): number {
+export function countOf(trace: Trace, at: number): number {
   const { line, kind } = trace.steps[at]!;
   return trace.steps.slice(0, at + 1).filter((s) => s.line === line && s.kind === kind).length;
 }
@@ -524,12 +524,12 @@ function isLoop(line: string | undefined): boolean {
   return /^\s*(\}\s*)?(for|while|do)\b/.test(line ?? '');
 }
 
-function canBeOption(outcome: Outcome): boolean {
+export function canBeOption(outcome: Outcome): boolean {
   if (outcome.kind === 'stopped') return outcome.text.startsWith('It never finishes');
   return isShort(outcome.text) && !/^(undefined|a promise|a function)$/.test(outcome.text);
 }
 
-function isShort(value: string): boolean {
+export function isShort(value: string): boolean {
   return value.length <= MAX_OPTION_LENGTH && !value.includes('…');
 }
 
@@ -541,7 +541,7 @@ function spread<T>(items: T[], max: number): T[] {
   return Array.from({ length: max }, (_, i) => items[Math.floor((i * items.length) / max)]!);
 }
 
-function hash(text: string): number {
+export function hash(text: string): number {
   let state = 2166136261;
   for (const char of text) state = Math.imul(state ^ char.charCodeAt(0), 16777619);
   return state >>> 0;

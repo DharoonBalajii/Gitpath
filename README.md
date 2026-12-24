@@ -16,6 +16,8 @@ idea on LeetCode.
 - **Finds the logic.** It reads JavaScript, TypeScript, Python, Java and Go, and recognizes 37 ideas that
   most code is built from, such as lookup tables, sliding windows, retries and memoization.
 - **Runs it.** You go through the code line by line and see every variable change.
+- **Breaks it.** One line gets a small mistake. You see what the code returns and what it should return,
+  and find the line. That’s the skill you need most when AI writes your code.
 - **Asks you about it.** What does this call return? What is `left` after line 4? What changes if `<`
   becomes `<=`? These answers come from running the code, not from what a model thinks it does.
 - **Suggests LeetCode problems.** 130 problems are matched to the ideas. Get a question about sliding
@@ -49,6 +51,7 @@ computed, because that’s free, and because it’s right.
 | Running the code | QuickJS in WebAssembly, without access to the network or files, with limits on time and memory ([lib/logic/run](lib/logic/run)) | No |
 | Questions about what code does | Made from the recorded run. For “what if”, one operator is changed and the code runs again ([lib/logic/questions.ts](lib/logic/questions.ts)) | No |
 | LeetCode problems, levels, reviews | A library of ideas and spaced repetition ([lib/logic/patterns](lib/logic/patterns), [lib/learning](lib/learning)) | No |
+| Bugs to find | One line gets a believable mistake, and the code runs again. Other lines where a small change would help just as well are left out, so only one answer is right ([lib/logic/find-bug.ts](lib/logic/find-bug.ts)) | No |
 | Explaining the code, and asking why it’s done this way | One request per lesson, when it’s opened for the first time ([lib/lessons](lib/lessons)) | Yes |
 | Tutor, and feedback on your own explanation | One request per message | Yes |
 

@@ -3,6 +3,7 @@
 import type { ProblemStatus, QuizType } from '@prisma/client';
 import type { PatternId } from '../logic/patterns/catalogue';
 import type { ProblemDifficulty } from '../logic/patterns/problems';
+import type { Symptom } from '../logic/types';
 
 /** A question as the browser gets it. The answer stays on the server until someone has picked one. */
 export interface Question {
@@ -19,6 +20,8 @@ export interface Question {
   call: string | null;
   /** The line of the code that it's about */
   line: number | null;
+  /** How the mistake in the code shows, if there is one to find */
+  symptom: Symptom | null;
   xp: number;
 }
 

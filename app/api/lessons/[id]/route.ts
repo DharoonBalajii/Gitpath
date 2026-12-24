@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db/client';
+import { PRACTICE_ONLY } from '@/lib/learning/questions';
 import { readableBy } from '@/lib/queries/repository-access';
 import type { APIResponse } from '@/lib/types/index';
 
@@ -24,6 +25,7 @@ export async function GET(
     include: {
       // Without the answers. POST /api/answers says whether one is right.
       quizzes: {
+        where: { type: { notIn: PRACTICE_ONLY } },
         orderBy: { order: 'asc' },
         select: { id: true, type: true, question: true, options: true, codeContext: true, difficulty: true, xpReward: true, pattern: true },
       },

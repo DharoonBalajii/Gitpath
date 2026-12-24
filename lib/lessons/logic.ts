@@ -7,6 +7,7 @@ import { AIError, generateJson } from '../ai';
 import { logger } from '../logger';
 import { LANGUAGE_NAMES } from '../logic/code/parser';
 import type { LogicTarget } from '../logic/code/select';
+import { findBug } from '../logic/find-bug';
 import { exampleOf } from '../logic/patterns/bank';
 import { isPatternId, patternById, type Pattern, type PatternId } from '../logic/patterns/catalogue';
 import { makeQuestions, spotPattern, type LogicRun, type PlacedQuestion } from '../logic/questions';
@@ -46,6 +47,10 @@ export async function writeLogicLesson(content: LogicContent, context: WritingCo
     pattern: main,
   });
 
+  const questions = await quizFrom({ target }, demo, main);
+  // Not about the library's example, which has a question like it already
+  const bug = demo && demo.origin !== 'example' ? await findBug(demo.run, questions.find((q) => q.type === 'WHAT_IF')?.details.line) : null;
+
   return {
     status: 'COMPLETED',
     title: written.title.trim() || undefined,
@@ -61,7 +66,7 @@ export async function writeLogicLesson(content: LogicContent, context: WritingCo
       breaks: written.breaks.filter((b) => b.title.trim() && b.text.trim()).slice(0, 3),
       demo,
     },
-    quizzes: [...(await quizFrom({ target }, demo, main)), ...why],
+    quizzes: [...questions, ...why, ...(demo && bug ? [draftFromRun(bug, demo.run, main)] : [])],
   };
 }
 
@@ -224,6 +229,7 @@ function cleanCall(call: string): string {
 
 /* ── Questions ─────────────────────────────────────────────────────── */
 
+/** The questions to ask on the page of the lesson, below the code */
 export async function quizFrom({ target }: Pick<LogicContent, 'target'>, demo: Demo | null, main: Pattern | null): Promise<QuizDraft[]> {
   // Only when the analyser and the AI agree, because a wrong answer here would teach the wrong thing
   const isSure = target.patterns.some((p) => p.id === main?.id);
@@ -231,7 +237,7 @@ export async function quizFrom({ target }: Pick<LogicContent, 'target'>, demo: D
   if (!demo) return about;
   const questions: PlacedQuestion[] =
     demo.origin === 'example' && main
-      ? exampleOf(main.id).questions.filter((q) => q.kind !== 'SPOT_PATTERN').slice(0, 3)
+      ? exampleOf(main.id).questions.filter((q) => q.kind !== 'SPOT_PATTERN' && q.kind !== 'FIND_BUG').slice(0, 3)
       : await makeQuestions(demo.run, 3);
   return [...about, ...questions.map((q) => draftFromRun(q, demo.run, main))];
 }

@@ -1,6 +1,8 @@
+import { splitCode } from '@/lib/utils/code';
+
 /** Text with `backticked` words shown as code. Works on any background. */
 export function InlineCode({ children }: { children: string }) {
-  return children.split(/`([^`]+)`/).map((part, i) =>
+  return splitCode(children).map((part, i) =>
     i % 2 === 1 ? (
       <code
         key={i}
