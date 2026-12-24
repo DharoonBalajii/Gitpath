@@ -125,6 +125,13 @@ describe('recognising ideas', () => {
     expect(found).toMatchObject([{ name: '', kind: 'script', matches: [{ pattern: 'counting' }] }]);
   });
 
+  it('is quick with a long table', async () => {
+    const rows = Array.from({ length: 150 }, (_, i) => `  row${i}: { title: "Row ${i}", tags: [] },`);
+    const started = Date.now();
+    await detect(`export const TABLE = {\n${rows.join('\n')}\n} satisfies Table;\nconst first = TABLE.row1;`, 'typescript');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('copes with code that has mistakes in it', async () => {
     await expect(detect('function broken( {\n  for (const x of ) {\n    total +=\n', 'javascript')).resolves.toBeDefined();
   });

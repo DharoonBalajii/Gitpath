@@ -121,7 +121,7 @@ const RULES: Partial<Record<PatternId, Rule>> = {
     if (later.length) return found(0.75, [...built, ...builtByCall, ...builtAtOnce, ...later]);
 
     // A table written out by hand, read with something that isn't known in advance
-    const written = f.sets.filter((s) => s.isNew && /^\{.*:.*,.*:.*\}( as const)?$/.test(s.value) && !s.inLoop);
+    const written = f.sets.filter((s) => s.isNew && !s.inLoop && isWrittenTable(s.value));
     const choices = written.flatMap(({ base, line }) =>
       lines(f, new RegExp(`[^\\w.]${escape(base)}\\[(?!['"\`\\d])[^\\]]+\\]`)).filter((l) => l > line).flatMap((l) => [line, l]),
     );
@@ -535,6 +535,11 @@ function goesThrough(f: Facts, call: Call): boolean {
   if (items.includes(root)) return false;
   // Looking for a word in a fixed list is quick enough not to matter
   return f.params.includes(root) || f.sets.some((s) => s.base === root && !/^\[['"\d]/.test(s.value));
+}
+
+/** `{ a: 1, b: 2 }`. In two steps, because a single pattern takes hours on a table of a thousand lines. */
+function isWrittenTable(value: string): boolean {
+  return /^\{[^:]*:[^,]*,[^:]*:/.test(value) && /\}( as const)?$/.test(value);
 }
 
 function mentions(text: string, name: string): boolean {
