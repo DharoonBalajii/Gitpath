@@ -9,3 +9,7 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+overrides:
+  # Next.js 15 asks for exactly 8.4.31, which a crafted stylesheet can make read other files
+  # (GHSA-6g55-p6wh-862q, GHSA-r28c-9q8g-f849). Next.js 16 has 8.5.23 itself, so this can go then.
+  'next@15>postcss': ^8.5.23

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeStep, framesAt } from './follow';
+import { describeEnd, describeStep, framesAt } from './follow';
 import { exampleOf } from './patterns/bank';
 import { PATTERNS, type PatternId } from './patterns/catalogue';
 
@@ -19,6 +19,26 @@ describe('what happened, in words', () => {
       '`counts` is now `{ tea: 2, cake: 1 }`.',
       '`countVotes` gives back `{ tea: 2, cake: 1 }`.',
     ]);
+  });
+
+  it('starts with what a function is given, and not with what was there before', () => {
+    const trace = traceOf('idempotency');
+    expect(describeStep(trace, trace.steps[0]!)).toBe('`checkout` starts, with `requestId` set to `"r1"` and `amount` set to `30`.');
+  });
+
+  it('only says that an error stops a function if it does', () => {
+    const errorIn = (id: PatternId, sample: number) => {
+      const trace = traceOf(id, sample);
+      return describeStep(trace, trace.steps.find((s) => s.kind === 'throw')!);
+    };
+    expect(errorIn('retry', 1)).toBe('`retry` stops with an error: `Error: no luck on try 2`.');
+    expect(errorIn('error-handling', 2)).toBe('`save` runs into an error: `Error: the server said 500`.');
+  });
+
+  it('says what a call of several lines came to, and doesn’t say anything twice', () => {
+    expect(describeEnd(traceOf('counting'))).toBeNull();
+    expect(describeEnd(traceOf('transaction', 1))).toBe('At the end, the call above comes to `{ ana: 50, bo: 20 }`.');
+    expect(describeEnd(traceOf('idempotency'))).toBe('At the end, the call above comes to `30`.');
   });
 
   it('says something about every step of every example', () => {

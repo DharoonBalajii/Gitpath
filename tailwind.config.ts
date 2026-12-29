@@ -63,6 +63,7 @@ const config: Config = {
           sky: 'hsl(var(--line-sky))',
           green: 'hsl(var(--line-green))',
           orchid: 'hsl(var(--line-orchid))',
+          rose: 'hsl(var(--line-rose))',
         },
         code: {
           DEFAULT: 'hsl(var(--code))',

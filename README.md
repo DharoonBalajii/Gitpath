@@ -13,12 +13,17 @@ idea on LeetCode.
 
 ## What it does
 
-- **Finds the logic.** It reads JavaScript, TypeScript, Python, Java and Go, and recognizes 37 ideas that
+- **Finds the logic.** It reads JavaScript, TypeScript, Python, Java and Go, and recognizes 45 ideas that
   most code is built from, such as lookup tables, sliding windows, retries and memoization.
+- **Shows what breaks in real apps.** Eight of these ideas are about what goes wrong once other people use
+  an app: a double click that pays twice, or a link that opens somebody else’s note. Take out the line that
+  prevents it, and see what happens.
 - **Runs it.** You go through the code line by line and see every variable change.
+- **Breaks it.** One line gets a small mistake. You see what the code returns and what it should return,
+  and find the line. That’s the skill you need most when AI writes your code.
 - **Asks you about it.** What does this call return? What is `left` after line 4? What changes if `<`
   becomes `<=`? These answers come from running the code, not from what a model thinks it does.
-- **Suggests LeetCode problems.** 130 problems are matched to the ideas. Get a question about sliding
+- **Suggests LeetCode problems.** 142 problems are matched to the ideas. Get a question about sliding
   windows wrong, and that’s what you practice next.
 - **Remembers what you know.** Every idea has a level on your skill map, and questions come back after 1, 3,
   7, 21 and 60 days.
@@ -47,8 +52,9 @@ computed, because that’s free, and because it’s right.
 |---|---|---|
 | Finding functions worth a lesson | tree-sitter turns each file into a syntax tree, and rules recognize the ideas ([lib/logic/code](lib/logic/code)) | No |
 | Running the code | QuickJS in WebAssembly, without access to the network or files, with limits on time and memory ([lib/logic/run](lib/logic/run)) | No |
-| Questions about what code does | Made from the recorded run. For “what if”, one operator is changed and the code runs again ([lib/logic/questions.ts](lib/logic/questions.ts)) | No |
+| Questions about what code does | Made from the recorded run. For “what if”, one line is changed or taken out and the code runs again ([lib/logic/questions.ts](lib/logic/questions.ts)) | No |
 | LeetCode problems, levels, reviews | A library of ideas and spaced repetition ([lib/logic/patterns](lib/logic/patterns), [lib/learning](lib/learning)) | No |
+| Bugs to find | One line gets a believable mistake, and the code runs again. Other lines where a small change would help just as well are left out, so only one answer is right ([lib/logic/find-bug.ts](lib/logic/find-bug.ts)) | No |
 | Explaining the code, and asking why it’s done this way | One request per lesson, when it’s opened for the first time ([lib/lessons](lib/lessons)) | Yes |
 | Tutor, and feedback on your own explanation | One request per message | Yes |
 
@@ -209,7 +215,7 @@ lib/
 ├── logic/           The logic engine: reads code, recognizes ideas, runs examples, makes questions
 │   ├── code/        Syntax trees, facts about a function, the rules
 │   ├── run/         The sandbox and the recording of each step
-│   └── patterns/    37 ideas, 130 LeetCode problems, and questions for each idea
+│   └── patterns/    45 ideas, 142 LeetCode problems, and questions for each idea
 ├── lessons/         Writes lessons, checks quizzes, and gives feedback
 ├── ai/              The only way to a model: spending limits, saved answers, Claude or another provider
 ├── course/          Plans a course for a project or for pasted code

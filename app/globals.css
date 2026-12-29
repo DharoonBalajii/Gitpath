@@ -78,6 +78,7 @@
     --line-sky: 204 100% 66%;
     --line-green: 156 62% 54%;
     --line-orchid: 269 100% 79%;
+    --line-rose: 332 100% 79%;
     --on-line-dark: var(--ink);
     --stop-ring: 196 66% 11.5%;
 
@@ -92,6 +93,7 @@
     --line-sky: 206 92% 40%;
     --line-green: 158 80% 28%;
     --line-orchid: 268 58% 52%;
+    --line-rose: 318 72% 41%;
     --on-line-dark: 0 0% 100%;
   }
 
@@ -114,6 +116,10 @@
   }
   [data-line='orchid'] {
     --line: var(--line-orchid);
+    --on-line: var(--on-line-dark);
+  }
+  [data-line='rose'] {
+    --line: var(--line-rose);
     --on-line: var(--on-line-dark);
   }
 }

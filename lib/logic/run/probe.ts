@@ -11,12 +11,15 @@ import type { RunnableCode } from '../types';
 
 const f = ts.factory;
 
-/** Throws if the code can't be read as JavaScript or TypeScript. */
-export function addProbes(code: string, language: RunnableCode['language'] = 'typescript'): string {
+/**
+ * Throws if the code can't be read as JavaScript or TypeScript.
+ * With `withStarts`, the trace also says when each line starts, and not only when it's done, and who called whom.
+ */
+export function addProbes(code: string, language: RunnableCode['language'] = 'typescript', withStarts = false): string {
   const { outputText, diagnostics = [] } = ts.transpileModule(code, {
     fileName: language === 'typescript' ? 'code.ts' : 'code.js',
     reportDiagnostics: true,
-    transformers: { before: [probeTransformer] },
+    transformers: { before: [probeTransformer(withStarts)] },
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ESNext,
@@ -46,13 +49,15 @@ interface Frame {
   /** Names from outside the function that it uses */
   borrowed: string[];
   hasThis: boolean;
+  /** One like `x => x > 2`, without a call of its own. Its steps belong to the function around it. */
+  isSmall: boolean;
 }
 
-const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (file) => {
+const probeTransformer = (withStarts: boolean): ts.TransformerFactory<ts.SourceFile> => (context) => (file) => {
   const lineOf = (node: ts.Node) => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
   /** The variables, not functions, that the code declares outside any function */
   const topNames = file.statements.flatMap((s) => (ts.isVariableStatement(s) ? declaredNames(s) : []));
-  let frame: Frame = { id: f.createNumericLiteral(0), scopes: [], borrowed: [], hasThis: false };
+  let frame: Frame = { id: f.createNumericLiteral(0), scopes: [], borrowed: [], hasThis: false, isSmall: false };
   let frames = 0;
 
   /* ── Building probes ── */
@@ -74,7 +79,17 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
   const visible = () => [...frame.borrowed, ...frame.scopes.flat()];
   const line = (node: ts.Node) => f.createNumericLiteral(lineOf(node));
 
-  const check = (condition: ts.Expression) => probe('check', frame.id, line(condition), visit(condition), look());
+  /** The call that a probe is for. It comes first in the probe, so it's also where to note that something starts. */
+  const starting = (node: ts.Node, isPart = false): ts.Expression => {
+    if (!withStarts) return frame.id;
+    // What's inside an `if` or a loop has starts of its own
+    const body = ts.isIfStatement(node) ? node.thenStatement : ts.isIterationStatement(node, false) ? node.statement : null;
+    const last = file.getLineAndCharacterOfPosition(body?.getStart(file) ?? node.end).line + 1;
+    return probe('start', frame.id, line(node), f.createNumericLiteral(last), isPart ? f.createTrue() : f.createFalse());
+  };
+
+  const check = (condition: ts.Expression, isPart = false) =>
+    probe('check', starting(condition, isPart), line(condition), visit(condition), look());
 
   /* ── Scopes ── */
 
@@ -92,18 +107,20 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
 
   /** The statements with a probe after each one that does something */
   const visitStatements = (statements: readonly ts.Statement[]): ts.Statement[] =>
-    statements.flatMap((statement) => {
-      const visited = visitNode(statement) as ts.Statement;
-      if (ts.isVariableStatement(statement)) {
-        declare(declaredNames(statement));
-        // `let x;` on its own isn't worth stopping at
-        if (statement.declarationList.declarations.every((d) => !d.initializer)) return [visited];
-      } else if (!ts.isExpressionStatement(statement)) {
-        if (!ts.isBreakStatement(statement) && !ts.isContinueStatement(statement)) return [visited];
-        return [f.createExpressionStatement(probe('line', frame.id, line(statement), look())), visited];
-      }
-      return [visited, f.createExpressionStatement(probe('line', frame.id, line(statement), look()))];
-    });
+    statements.flatMap((s) => [...(withStarts ? [f.createExpressionStatement(starting(s))] : []), ...withStep(s)]);
+
+  const withStep = (statement: ts.Statement): ts.Statement[] => {
+    const visited = visitNode(statement) as ts.Statement;
+    if (ts.isVariableStatement(statement)) {
+      declare(declaredNames(statement));
+      // `let x;` on its own isn't worth stopping at
+      if (statement.declarationList.declarations.every((d) => !d.initializer)) return [visited];
+    } else if (!ts.isExpressionStatement(statement)) {
+      if (!ts.isBreakStatement(statement) && !ts.isContinueStatement(statement)) return [visited];
+      return [f.createExpressionStatement(probe('line', frame.id, line(statement), look())), visited];
+    }
+    return [visited, f.createExpressionStatement(probe('line', frame.id, line(statement), look()))];
+  };
 
   const visitBody = (body: ts.Statement, names: string[] = [], first: ts.Statement[] = []): ts.Block =>
     inScope(names, () =>
@@ -114,7 +131,7 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
     const names = ts.isVariableDeclarationList(node.initializer) ? declaredNames(node.initializer) : [];
     const items = visit(node.expression);
     const body = inScope(names, () =>
-      visitBody(node.statement, [], [f.createExpressionStatement(probe('each', frame.id, line(node), look()))]),
+      visitBody(node.statement, [], [f.createExpressionStatement(probe('each', starting(node), line(node), look()))]),
     );
     return ts.isForOfStatement(node)
       ? f.updateForOfStatement(node, node.awaitModifier, node.initializer, items, body)
@@ -133,6 +150,7 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
       scopes: [[...own]],
       borrowed: [...around].filter((name) => used.has(name) && !own.has(name)),
       hasThis,
+      isSmall: id === outer.id,
     };
     try {
       return body();
@@ -154,7 +172,7 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
               id,
               undefined,
               undefined,
-              probe('enter', line(node), f.createStringLiteral(functionName(node)), look([...frame.borrowed, ...params])),
+              probe('enter', line(node), f.createStringLiteral(functionName(node)), look([...params, ...frame.borrowed])),
             ),
           ],
           ts.NodeFlags.Const,
@@ -185,7 +203,7 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
       inFrame(node, outerId, false, () => {
         const own = frame.scopes.flat();
         return f.createParenthesizedExpression(
-          probe('callback', outerId, line(body), f.createStringLiteral(shorten(node.getText(file))), visit(body), look(own)),
+          probe('callback', starting(body, true), line(body), f.createStringLiteral(shorten(node.getText(file))), visit(body), look(own)),
         );
       }),
     );
@@ -268,7 +286,7 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
     if (ts.isDoStatement(node)) return f.updateDoStatement(node, visitBody(node.statement), check(node.expression));
     if (ts.isConditionalExpression(node)) {
       return f.updateConditionalExpression(
-        node, check(node.condition), node.questionToken, visit(node.whenTrue), node.colonToken, visit(node.whenFalse),
+        node, check(node.condition, true), node.questionToken, visit(node.whenTrue), node.colonToken, visit(node.whenFalse),
       );
     }
     if (ts.isSwitchStatement(node)) {
@@ -300,7 +318,9 @@ const probeTransformer: ts.TransformerFactory<ts.SourceFile> = (context) => (fil
       return f.updateThrowStatement(node, probe('raise', frame.id, line(node), visit(node.expression), look()));
     }
     if (ts.isAwaitExpression(node)) {
-      return f.updateAwaitExpression(node, probe('wait', frame.id, line(node), visit(node.expression)));
+      const isPart = withStarts && frame.isSmall ? [f.createTrue()] : [];
+      const wait = f.updateAwaitExpression(node, probe('wait', frame.id, line(node), visit(node.expression), ...isPart));
+      return withStarts && !frame.isSmall ? probe('back', frame.id, wait) : wait;
     }
     return ts.visitEachChild(node, visitNode, context);
   }

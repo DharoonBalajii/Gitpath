@@ -10,22 +10,30 @@ import { checkSchema, type WrittenQuestion } from './schemas';
 import type { QuizDraft } from './types';
 
 /** More than one of these is worth more, because it takes following the code */
-const XP: Partial<Record<PlacedQuestion['kind'], number>> = { TRACE_VALUE: 10, WHAT_IF: 10, NEXT_LINE: 8, LOOP_COUNT: 8 };
+const XP: Partial<Record<PlacedQuestion['kind'], number>> = { FIND_BUG: 10, TRACE_VALUE: 10, WHAT_IF: 10, NEXT_LINE: 8, LOOP_COUNT: 8 };
 
 /** A question whose answer came from running the code */
 export function draftFromRun(question: PlacedQuestion, run: LogicRun, pattern: Pattern | null): QuizDraft {
-  const { kind, options, answer, notes, explanation, optionsAreCode, call, line, sample, step } = question;
+  const { kind, options, answer, notes, explanation, optionsAreCode, call, line, sample, step, bug } = question;
   return {
     type: kind,
     question: question.question,
     options,
     correctAnswer: options[answer]!,
     explanation,
-    codeContext: run.code,
-    difficulty: kind === 'TRACE_VALUE' || kind === 'WHAT_IF' ? 'INTERMEDIATE' : 'BEGINNER',
+    codeContext: bug?.code ?? run.code,
+    difficulty: kind === 'TRACE_VALUE' || kind === 'WHAT_IF' || kind === 'FIND_BUG' ? 'INTERMEDIATE' : 'BEGINNER',
     xpReward: XP[kind] ?? 5,
     pattern: pattern?.id ?? null,
-    details: { notes, optionsAreCode, call, line: line ?? null, seeAt: kind === 'SPOT_PATTERN' ? null : { sample, step } },
+    details: {
+      notes,
+      optionsAreCode,
+      call,
+      line: line ?? null,
+      // The demo runs the code without the mistake
+      seeAt: kind === 'SPOT_PATTERN' || bug ? null : { sample, step },
+      ...(bug && { symptom: bug.symptom }),
+    },
   };
 }
 

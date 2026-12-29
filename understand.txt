@@ -54,8 +54,8 @@ next.config.mjs         Next.js configuration. Security headers (CSP, HSTS, etc.
                         image domains, and environment variable forwarding.
 
 tailwind.config.ts      Tailwind CSS configuration. Adds the theme colours, including
-                        the five "line" colours (one for each course module), the
-                        fonts, and the CSS animations used throughout the UI.
+                        the six "line" colours (for course modules and for groups of
+                        ideas), the fonts, and the CSS animations used throughout the UI.
 
 tsconfig.json           TypeScript config. Sets "@/*" path alias to project root.
 
@@ -140,19 +140,31 @@ lib/logic/              The logic engine. Nothing in here uses AI.
                           language: its loops, checks, calls and assignments.
   code/detect.ts          One rule per idea: which facts show that it's there, and how
                           sure that is. When a rule is wrong about some code, add that
-                          code to detect.test.ts first and then fix the rule.
+                          code to detect.test.ts first and then fix the rule. The rules for
+                          what breaks in real apps only see code that deals with a problem.
+                          They never say that something is missing, because it may be dealt
+                          with somewhere else.
   code/select.ts          Picks the functions of a project that are worth a lesson.
   code/bundle.ts          Takes a function out of its file, with what it needs, to run it.
   code/pasted.ts, name.ts Finds out what language pasted code is in, and what to call it.
-  run/probe.ts            Puts probes into code that report each step.
+  run/probe.ts            Puts probes into code that report each step. For a bug to find,
+                          they also report when a line starts, as an error can end it halfway,
+                          and which call made another.
   run/sandbox.ts          Runs it in QuickJS (WebAssembly), without network or files, and
                           with limits on time, steps and memory.
   run/edits.ts            Small changes for "what if" questions, such as `<` for `<=`.
+  guards.ts               Takes out the line that keeps something from going wrong, for
+                          questions about what it's there for.
   follow.ts               Turns a recorded run into what the step player shows.
+  find-bug.ts             "We broke one line. Which one?" Makes a mistake with run/edits.ts,
+                          and tries small changes to the other lines on offer, to be sure
+                          that none of them could be the wrong one.
   questions.ts            Makes questions out of a run. The answers are always right,
                           because they are what happened.
-  patterns/catalogue.ts   The 37 ideas: explanation, example, and matching problems.
-  patterns/problems.ts    Number, title and difficulty of 130 LeetCode problems.
+  patterns/catalogue.ts   The 45 ideas in six groups: explanation, example, and matching
+                          problems, or something to try where LeetCode has little.
+  patterns/problems.ts    Number, title and difficulty of 142 LeetCode problems.
+  patterns/names.ts       How to write the name of an idea inside a sentence.
   patterns/bank.json      The examples after running them, with their questions. Made by
                           `pnpm patterns:build`. Has the answers, so it stays on the server.
 
@@ -178,7 +190,8 @@ lib/lessons/prompts.ts, schemas.ts  What the AI is told, and the form of its ans
 
 lib/learning/           What people know. answer.ts marks an answer, mastery.ts has the
                         levels and when to ask again, practice.ts picks questions, and
-                        recommend.ts picks LeetCode problems.
+                        recommend.ts picks LeetCode problems. Bugs to find are only asked
+                        about in practice: lessons and the pages of ideas show the right code.
 
 lib/course/create.ts    Makes a course for a repository.
 lib/course/outline.ts   Plans its chapters and lessons, with one AI call or without AI.
@@ -251,7 +264,7 @@ app/layout.tsx          Root layout. Wraps everything in ThemeProvider (next-the
 
 app/globals.css         Global CSS. Defines CSS custom properties (--background,
                         --foreground, --line, etc.) for light and dark mode.
-                        data-line="tomato" (or sky, green, orchid, yellow) on an
+                        data-line="tomato" (or sky, green, orchid, rose, yellow) on an
                         element sets the colour bg-line and text-line use inside it.
                         Contains shared classes: .display-*, .panel, .press, .coin,
                         .draw, .grow-x, .lesson-text.
@@ -290,7 +303,9 @@ app/(app)/dashboard/page.tsx  Main dashboard (/dashboard). Shows:
 app/(app)/paste/page.tsx      Paste some code and get lessons about it (/paste).
 
 app/(app)/practice/page.tsx   A round of questions (/practice): first what the user is about
-                              to forget, then something new. LeetCode problems to go with it.
+                              to forget, then something new. Every third new one is a bug to
+                              find, in their own code if they have finished a lesson about it.
+                              LeetCode problems to go with it.
 
 app/(app)/explore/page.tsx    Repository list page (/explore). Shows the same repos
                               as the dashboard list view. Scoped to session.user.id.
@@ -328,10 +343,10 @@ app/learn/[courseId]/lesson/[lessonId]/page.tsx
 app/logic/ — The library of ideas (no login required)
 ────────────────────────────────────────────────────────────────────────────────
 
-app/logic/page.tsx            All 37 ideas on five lines (/logic), filled in as far as the
+app/logic/page.tsx            All 45 ideas on six lines (/logic), filled in as far as the
                               user knows them.
-app/logic/[pattern]/page.tsx  One idea: an example to step through, questions, and
-                              LeetCode problems.
+app/logic/[pattern]/page.tsx  One idea: an example to step through, questions, LeetCode
+                              problems, and for some something to try in your own app.
 
 ────────────────────────────────────────────────────────────────────────────────
 app/admin/ — Admin panel (separate auth, no user sidebar)
@@ -474,6 +489,8 @@ components/lesson/
   LessonEnd.tsx             The quiz and the finish panel. Handles the "complete lesson"
                             API call on quiz finish, retries, and the celebration.
   QuizBlock.tsx             The quiz. quiz-marking.ts sends the answers to /api/answers.
+  SymptomTable.tsx          For a bug to find: the example, what it should return, and what
+                            it does return.
   LearnMore.tsx             "Learn More" modal that opens when a concept chip is
                             clicked. Shows: What is it / Why it matters / Real world /
                             Go deeper. Has a built-in knowledge base for common concepts.
@@ -490,6 +507,8 @@ components/logic/
   PracticeSession.tsx       A round of questions.
   ProblemList.tsx           LeetCode problems, with buttons for solved and stuck.
   PasteForm.tsx, ExplainIt.tsx  The forms for pasted code and for own explanations.
+  TryIt.tsx                 How to look for a problem in your own app, for ideas about
+                            what breaks in real apps.
 
 components/admin/
   AdminDashboardClient.tsx  Client component for the admin dashboard. Receives stats

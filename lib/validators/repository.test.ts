@@ -39,7 +39,7 @@ describe('the address of a repository', () => {
 
   it('comes with an example when it’s wrong', () => {
     const result = importRepositorySchema.safeParse({ url: 'https://gitlab.com/ana/shop' });
-    expect(result.error?.errors[0]?.message).toContain('github.com/owner/repo');
+    expect(result.error?.issues[0]?.message).toContain('github.com/owner/repo');
     expect(importRepositorySchema.safeParse({ url: 'ana/shop' }).data).toEqual({ fullName: 'ana/shop' });
     expect(importRepositorySchema.safeParse({}).success).toBe(false);
   });

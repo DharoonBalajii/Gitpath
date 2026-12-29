@@ -658,13 +658,14 @@ enum QuizType {
   DEBUGGING
   ARCHITECTURE
   FREE_RESPONSE
-  // Answered by running the code (lib/logic/questions.ts)
+  // Answered by running the code (lib/logic/questions.ts and find-bug.ts)
   PREDICT_OUTPUT
   TRACE_VALUE
   WHAT_IF
   LOOP_COUNT
   NEXT_LINE
   SPOT_PATTERN
+  FIND_BUG
   // Written by AI, about the reason behind the code
   WHY
 }

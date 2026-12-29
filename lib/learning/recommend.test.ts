@@ -42,6 +42,12 @@ describe('LeetCode suggestions', () => {
     expect(suggestProblems([idea('stack', { score: 0.85 })], stuck, 1)).toHaveLength(1);
   });
 
+  it('leave out ideas that nothing on LeetCode is about', () => {
+    expect(problemsFor(idea('owner-check'), none)).toEqual([]);
+    const picked = suggestProblems([idea('owner-check', { usedIn: 'readNote', missed: true }), idea('counting')], none, 2);
+    expect(picked.map((p) => p.pattern.id)).toEqual(['counting', 'counting']);
+  });
+
   it('never repeat a problem that belongs to several ideas', () => {
     const picked = suggestProblems(PATTERNS.map((p) => idea(p.id)), none, 60);
     expect(picked).toHaveLength(60);

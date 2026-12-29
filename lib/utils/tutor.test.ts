@@ -19,6 +19,13 @@ describe('starterQuestions', () => {
     expect(rest).toHaveLength(2);
   });
 
+  it('asks what a safeguard is for, instead of asking for a LeetCode problem', () => {
+    const about = (isSafeguard: boolean) => starterQuestions({ title: 'Read a note', files: ['a.ts'], concepts: [], functionName: 'readNote', isSafeguard }).join(' ');
+    expect(about(false)).toContain('LeetCode');
+    expect(about(true)).not.toContain('LeetCode');
+    expect(about(true)).toContain('What could go wrong');
+  });
+
   it('always offers three, even for a lesson with no files or concepts', () => {
     expect(starterQuestions({ title: 'Setup', files: [], concepts: [] })).toEqual([
       'Can you explain “Setup” more simply?',

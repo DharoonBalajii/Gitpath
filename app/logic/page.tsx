@@ -35,12 +35,13 @@ export default async function LibraryPage() {
         </div>
 
         <div className="mt-12 space-y-14">
-          {FAMILIES.map(({ id, name, line }) => (
+          {FAMILIES.map(({ id, name, line, intro }) => (
             <section key={id} aria-labelledby={`family-${id}`} data-line={line}>
               <h2 id={`family-${id}`} className="display-md flex items-center gap-3.5">
                 <span aria-hidden className="h-7 w-2.5 rounded-full bg-line" />
                 {name}
               </h2>
+              {intro && <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">{intro}</p>}
               <ul className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                 {PATTERNS.filter((pattern) => pattern.family === id).map((pattern, i) => {
                   const known = ideas?.get(pattern.id);

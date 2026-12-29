@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Pause, PencilLine, Play, RotateCcw } from 'lucid
 import { CodeBlock } from '@/components/lesson/CodeBlock';
 import { InlineCode } from '@/components/lesson/InlineCode';
 import { Button } from '@/components/ui/button';
-import { describeStep, framesAt, type Frame } from '@/lib/logic/follow';
+import { describeEnd, describeStep, framesAt, type Frame } from '@/lib/logic/follow';
 import type { LogicRun } from '@/lib/logic/questions';
 import type { SampleRun } from '@/lib/logic/types';
 import { cn } from '@/lib/utils/cn';
@@ -28,6 +28,7 @@ export function TracePlayer({ run, filename }: { run: LogicRun; filename: string
   const steps = sample?.trace.steps ?? [];
   const last = steps.length - 1;
   const step = steps[index];
+  const end = sample && index === last ? describeEnd(sample.trace) : null;
 
   const choose = (which: number) => {
     setChosen(which);
@@ -137,6 +138,7 @@ export function TracePlayer({ run, filename }: { run: LogicRun; filename: string
             <InlineCode>{describeStep(sample.trace, step)}</InlineCode>
             {index === last && sample.trace.outcome.kind === 'stopped' && ` ${sample.trace.outcome.text}.`}
             {index === last && sample.trace.truncated && ' It goes on after this, but that’s too much to follow.'}
+            {end && <> <InlineCode>{end}</InlineCode></>}
           </p>
           <Variables frames={framesAt(sample.trace, index)} />
         </div>

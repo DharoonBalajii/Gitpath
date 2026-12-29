@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { withoutGuards } from './guards';
 import bank from './patterns/bank.json';
 import type { PatternBank } from './patterns/build';
-import { PATTERNS } from './patterns/catalogue';
-import { makeQuestions, type PlacedQuestion } from './questions';
+import { patternById, PATTERNS } from './patterns/catalogue';
+import { makeQuestions, spotPattern, type PlacedQuestion } from './questions';
 import { makeRunnable } from './run/probe';
 import { run } from './run/sandbox';
 
@@ -71,12 +72,13 @@ describe('questions about the examples', () => {
 });
 
 describe('making questions', () => {
-  const ask = async (source: string, ...calls: string[]) => {
+  const follow = async (source: string, ...calls: string[]) => {
     const code = makeRunnable(source);
     const samples = [];
     for (const call of calls) samples.push({ call, label: '', trace: await run(code.probed, call) });
-    return makeQuestions({ ...code, samples }, 5);
+    return { ...code, samples };
   };
+  const ask = async (source: string, ...calls: string[]) => makeQuestions(await follow(source, ...calls), 5);
 
   it('works on code nobody prepared', async () => {
     const questions = await ask(
@@ -89,6 +91,19 @@ describe('making questions', () => {
     expect(predict!.options[predict!.answer]).toBe('"hello-world"');
   });
 
+  it('asks about a mistake that matters before any other', async () => {
+    const code = await follow(
+      'const notes = [{ owner: "ana", text: "Milk" }, { owner: "bo", text: "Bread" }];\n\nfunction read(id: number, user: string) {\n  const note = notes[id]!;\n  if (note.owner !== user) {\n    return "Not yours";\n  }\n  return note.text;\n}',
+      'read(0, "ana")',
+      'read(1, "ana")',
+    );
+    const questions = await makeQuestions(code, 3, { mistakes: await withoutGuards(code) });
+    const whatIf = questions.find((q) => q.kind === 'WHAT_IF')!;
+    expect(whatIf.question).toBe('Someone deletes lines 5 to 7, the whole `if (note.owner !== user)`. What does `read(1, "ana")` return now?');
+    expect(whatIf.options[whatIf.answer]).toBe('"Bread"');
+    expect(whatIf.explanation).toBe('With the code as it was, the result is `"Not yours"`. Without those lines, it’s `"Bread"`.');
+  });
+
   it('has nothing to ask about code that gives nothing to compare', async () => {
     expect(await ask('function noop() {}', 'noop()')).toEqual([]);
   });
@@ -97,5 +112,16 @@ describe('making questions', () => {
     const { example } = PATTERNS[0]!;
     const calls = example.samples.map((s) => s.call);
     expect(await ask(example.code, ...calls)).toEqual(await ask(example.code, ...calls));
+  });
+});
+
+describe('which idea is this?', () => {
+  it.each(PATTERNS.map((p) => [p.id, p] as const))('has four to choose from: %s', (_, pattern) => {
+    expect(spotPattern(pattern).options).toHaveLength(4);
+  });
+
+  it('only offers something else if it’s sure that the code doesn’t do that', () => {
+    const { options } = spotPattern(patternById('idempotency'), (other) => other.family !== 'apps' && other.id !== 'debounce');
+    expect(options.sort()).toEqual(['Counting', 'Not twice', 'Queue: first in, first out']);
   });
 });

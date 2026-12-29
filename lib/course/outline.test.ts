@@ -91,6 +91,13 @@ describe('without a plan by AI', () => {
     expect(course.modules).toHaveLength(2);
   });
 
+  it('doesn’t sound as if something was wrong with code that deals with a risk', async () => {
+    vi.mocked(generateJson).mockRejectedValue(new AIError('off', 'No'));
+    const { modules } = await planCourse(inputWith([target('readNote', 'lib/notes.ts', 'owner-check'), target('pay', 'lib/pay.ts', 'transaction')]));
+    expect(modules).toMatchObject([{ title: 'Ready for the real world', description: 'Functions in this project that deal with what breaks in real apps.' }]);
+    expect(modules[0]!.lessons.map((l) => l.title)).toEqual(['“Is this yours?” in readNote', 'All or nothing in pay']);
+  });
+
   it('does the same when nothing in the plan can be used', async () => {
     vi.mocked(generateJson).mockResolvedValue(outline({ lessons: [] }) as never);
     // The functions are added in any case, so there is something to learn

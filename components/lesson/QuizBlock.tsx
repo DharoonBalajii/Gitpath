@@ -10,12 +10,14 @@ import { usePlayer } from '@/components/logic/player-context';
 import { Button } from '@/components/ui/button';
 import { LEVEL_NAMES } from '@/lib/learning/levels';
 import type { Question, Verdict } from '@/lib/learning/types';
+import { inText } from '@/lib/logic/patterns/names';
 import { motionTokens, springs } from '@/lib/motion-tokens';
 import { cn } from '@/lib/utils/cn';
 import { CodeBlock } from './CodeBlock';
 import { InlineCode } from './InlineCode';
 import { markQuestion, MarkingError, type KnownAnswers } from './quiz-marking';
 import { QuizOption, type OptionState } from './QuizOption';
+import { SymptomTable } from './SymptomTable';
 
 const TYPES: Record<Question['type'], { label: string; icon: React.ComponentType<{ className?: string }> }> = {
   PREDICT_OUTPUT: { label: 'Predict the result', icon: Terminal },
@@ -24,6 +26,7 @@ const TYPES: Record<Question['type'], { label: string; icon: React.ComponentType
   LOOP_COUNT: { label: 'Count the rounds', icon: Repeat },
   NEXT_LINE: { label: 'What runs next', icon: CornerDownRight },
   SPOT_PATTERN: { label: 'Spot the idea', icon: Lightbulb },
+  FIND_BUG: { label: 'Find the bug', icon: Bug },
   WHY: { label: 'Why it works', icon: MessageSquare },
   MULTIPLE_CHOICE: { label: 'Multiple choice', icon: ListChecks },
   ARCHITECTURE: { label: 'Architecture', icon: Building2 },
@@ -210,6 +213,8 @@ export function QuizBlock({ questions, answers, isGuest = false, isNextRound = f
     if (options[i] === verdict.answer) return 'correct';
     return selected === i ? 'wrong' : 'dimmed';
   };
+  // When the options are lines of the code, it shows the one that's picked, and then the right one
+  const picked = question.type === 'FIND_BUG' ? { line: lineOf(verdict?.answer ?? options[selected ?? -1]), color: verdict ? 'green' : 'sky' } : null;
 
   return (
     <div ref={panelRef} className="panel overflow-hidden">
@@ -234,6 +239,8 @@ export function QuizBlock({ questions, answers, isGuest = false, isNextRound = f
           >
             <QuestionText
               question={question}
+              line={picked ? picked.line : question.line}
+              lineColor={picked?.color}
               number={index + 1}
               total={questions.length}
               onArrive={index > 0 || restarted ? showTop : undefined}
@@ -329,7 +336,7 @@ export function QuizBlock({ questions, answers, isGuest = false, isNextRound = f
                   )}
                   {verdict.outcome === 'right' && verdict.idea && verdict.idea.level > verdict.idea.was && (
                     <p className="mt-2 font-display font-bold leading-snug">
-                      {verdict.idea.name}: now {LEVEL_NAMES[verdict.idea.level].toLowerCase()}
+                      {inText(verdict.idea.name)}: now {LEVEL_NAMES[verdict.idea.level].toLowerCase()}
                     </p>
                   )}
                 </div>
@@ -394,7 +401,7 @@ function FollowUps({ verdict: { outcome, seeAt, idea, problem } }: { verdict: Ve
     // Where there is a player, the idea has been explained on the same page
     !player && wasWrong && idea && (
       <a key="idea" href={`/logic/${idea.id}`} target="_blank" className={style}>
-        More about {idea.name} <ArrowUpRight aria-hidden strokeWidth={3} />
+        More about {inText(idea.name)} <ArrowUpRight aria-hidden strokeWidth={3} />
       </a>
     ),
     wasWrong && problem && (
@@ -406,13 +413,24 @@ function FollowUps({ verdict: { outcome, seeAt, idea, problem } }: { verdict: Ve
   return links.length ? <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">{links}</div> : null;
 }
 
+/** The number in "Line 4: total = change;" */
+function lineOf(option: string | undefined): number | null {
+  const [, line] = /^Line (\d+):/.exec(option ?? '') ?? [];
+  return line ? Number(line) : null;
+}
+
 function QuestionText({
-  question: { type, question, code, language, call, line },
+  question: { type, question, code, language, call, symptom },
+  line,
+  lineColor,
   number,
   total,
   onArrive,
 }: {
   question: Question;
+  /** The line to highlight in the code */
+  line: number | null;
+  lineColor?: string;
   number: number;
   total: number;
   /** For a question that replaced the one before. It takes focus too. */
@@ -445,15 +463,12 @@ function QuestionText({
           {call}
         </pre>
       )}
+      {symptom && <SymptomTable symptom={symptom} />}
       {code && (
-        <CodeBlock
-          code={code}
-          language={language}
-          filename="Code for this question"
-          highlight={line ? [line] : []}
-          maxLines={16}
-          className="mt-5"
-        />
+        // Code is dark in both themes, so the line in it takes its color from the dark one
+        <div data-line={lineColor} className={cn('mt-5', lineColor && 'dark')}>
+          <CodeBlock code={code} language={language} filename="Code for this question" highlight={line ? [line] : []} maxLines={16} />
+        </div>
       )}
     </>
   );

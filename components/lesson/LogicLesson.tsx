@@ -4,11 +4,13 @@ import { ExplainIt } from '@/components/logic/ExplainIt';
 import { PlayerProvider } from '@/components/logic/player-context';
 import { ProblemList } from '@/components/logic/ProblemList';
 import { TracePlayer } from '@/components/logic/TracePlayer';
+import { TryIt } from '@/components/logic/TryIt';
 import type { Question, Suggestion } from '@/lib/learning/types';
 import type { Demo, LogicContent } from '@/lib/lessons/types';
 import type { LineColor } from '@/lib/line/colors';
 import type { LogicTarget } from '@/lib/logic/code/select';
 import { familyOf, patternById, type PatternId } from '@/lib/logic/patterns/catalogue';
+import { inText } from '@/lib/logic/patterns/names';
 import { Analogy } from './Analogy';
 import { CodeSteps } from './CodeSteps';
 import { InlineCode } from './InlineCode';
@@ -56,6 +58,7 @@ export function LogicLesson({
   const { target, steps, insight, breaks, demo } = content;
   const canExplain = lessonId !== undefined && hasAI && !isShort;
   const [main] = patterns;
+  const tryIt = main && patternById(main).tryIt;
   const sections = [
     { id: 'overview', label: 'What it does', show: true },
     { id: 'code', label: 'The code', show: true },
@@ -64,6 +67,7 @@ export function LogicLesson({
     { id: 'explain', label: 'Your own words', show: canExplain },
     { id: 'quiz', label: 'Quiz', show: questions.length > 0 },
     { id: 'finish', label: 'Finish', show: true },
+    { id: 'try', label: 'Try it yourself', show: Boolean(tryIt) },
     { id: 'keep-going', label: 'Keep practicing', show: problems.length > 0 },
   ];
 
@@ -129,11 +133,13 @@ export function LogicLesson({
           next={next}
         />
 
+        {tryIt && <TryIt>{tryIt}</TryIt>}
+
         {main && problems.length > 0 && (
           <Section
             id="keep-going"
             title="Keep practicing"
-            intro={`LeetCode problems that need the same idea: ${patternById(main).name.toLowerCase()}. Start with the first one.`}
+            intro={`LeetCode problems that need the same idea: ${inText(patternById(main).name.toLowerCase())}. Start with the first one.`}
           >
             <ProblemList problems={problems} canMark={lessonId !== undefined} />
           </Section>

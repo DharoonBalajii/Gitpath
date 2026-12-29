@@ -68,6 +68,8 @@ ${READER}
 
 You get one function with line numbers, where it comes from, and the ideas that a code analyzer recognized in it.
 
+These ideas are about what breaks in real apps: ${PATTERNS.filter((p) => p.family === 'apps').map((p) => p.id).join(', ')}. The analyzer names them when the code deals with the problem. If one of them is the main idea, show what would happen to the people who use the app if that part weren't there. Don't say that the function leaves out one of the others, because the rest of the project may deal with it.
+
 What goes in each field
 - title: what the function does, in at most 8 words, starting with a verb: "Count how often each word appears".
 - summary: one or two sentences. What it does, and what the project uses it for if you can tell.

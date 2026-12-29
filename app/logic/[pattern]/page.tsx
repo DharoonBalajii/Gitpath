@@ -12,14 +12,16 @@ import { OwnCodeCta } from '@/components/logic/OwnCodeCta';
 import { PlayerProvider } from '@/components/logic/player-context';
 import { ProblemList } from '@/components/logic/ProblemList';
 import { TracePlayer } from '@/components/logic/TracePlayer';
+import { TryIt } from '@/components/logic/TryIt';
 import { auth } from '@/lib/auth';
 import { ideasOf, solvedProblems, type KnownIdea } from '@/lib/learning/ideas';
 import { LEVEL_NAMES } from '@/lib/learning/levels';
 import { scoreOf } from '@/lib/learning/mastery';
-import { libraryQuestions, toPublic } from '@/lib/learning/questions';
+import { libraryQuestions, PRACTICE_ONLY, toPublic } from '@/lib/learning/questions';
 import { problemsFor } from '@/lib/learning/recommend';
 import { exampleOf } from '@/lib/logic/patterns/bank';
 import { FAMILIES, familyOf, isPatternId, patternById, PATTERNS, type Pattern } from '@/lib/logic/patterns/catalogue';
+import { inText } from '@/lib/logic/patterns/names';
 
 type Props = { params: Promise<{ pattern: string }> };
 
@@ -30,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { pattern: id } = await params;
   if (!isPatternId(id)) return { title: 'Not found' };
   const { name, what } = patternById(id);
-  return { title: `${name}, step by step`, description: what.replaceAll('`', '') };
+  return { title: `${inText(name)}, step by step`, description: what.replaceAll('`', '') };
 }
 
 export default async function IdeaPage({ params }: Props) {
@@ -53,7 +55,8 @@ export default async function IdeaPage({ params }: Props) {
     { id: 'why', label: 'Why do it this way', show: true },
     { id: 'quiz', label: 'Questions', show: true },
     { id: 'own', label: 'In your code', show: lessons.length > 0 },
-    { id: 'practice', label: 'On LeetCode', show: true },
+    { id: 'try', label: 'Try it yourself', show: Boolean(pattern.tryIt) },
+    { id: 'practice', label: 'On LeetCode', show: pattern.problems.length > 0 },
   ];
 
   return (
@@ -90,7 +93,7 @@ export default async function IdeaPage({ params }: Props) {
           </Section>
 
           <Section id="quiz" title="Questions" intro="Can you tell what it will do before it does it?">
-            <QuizBlock questions={libraryQuestions(id).map(toPublic)} isGuest={!userId} />
+            <QuizBlock questions={libraryQuestions(id).filter((q) => !PRACTICE_ONLY.includes(q.type)).map(toPublic)} isGuest={!userId} />
           </Section>
 
           {lessons.length > 0 && (
@@ -99,9 +102,13 @@ export default async function IdeaPage({ params }: Props) {
             </Section>
           )}
 
-          <Section id="practice" title="On LeetCode" intro="Problems that need this idea, easiest first.">
-            <ProblemList problems={problemsFor(known ?? { id, score: scoreOf(null), usedIn: null, missed: false }, solved)} canMark={Boolean(userId)} />
-          </Section>
+          {pattern.tryIt && <TryIt>{pattern.tryIt}</TryIt>}
+
+          {pattern.problems.length > 0 && (
+            <Section id="practice" title="On LeetCode" intro="Problems that need this idea, easiest first.">
+              <ProblemList problems={problemsFor(known ?? { id, score: scoreOf(null), usedIn: null, missed: false }, solved)} canMark={Boolean(userId)} />
+            </Section>
+          )}
 
           {!userId && <OwnCodeCta />}
 

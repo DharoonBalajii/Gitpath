@@ -2,6 +2,9 @@
  * The ideas that most code logic is built from, in plain words.
  *
  * Each one has an example that really runs, and LeetCode problems that use the same idea.
+ * LeetCode has little about what breaks in real apps, so for those ideas there's something
+ * to try in an app of your own as well.
+ *
  * The examples are followed and turned into questions by `pnpm patterns:build`, so run that
  * after changing one. A test fails if you forget.
  *
@@ -15,9 +18,13 @@ export interface Family {
   name: string;
   /** Its colour on the map of ideas */
   line: LineColor;
+  /** A few words before its ideas, for a family that isn't about algorithms */
+  intro?: string;
+  /** What a chapter about functions of theirs is called, if the name would sound as if something was wrong with them */
+  chapter?: { title: string; description: string };
 }
 
-export type FamilyId = 'lists' | 'loops' | 'decisions' | 'branching' | 'memory';
+export type FamilyId = 'lists' | 'loops' | 'decisions' | 'branching' | 'memory' | 'apps';
 
 export const FAMILIES: readonly Family[] = [
   { id: 'lists', name: 'Lists and lookups', line: 'yellow' },
@@ -25,6 +32,13 @@ export const FAMILIES: readonly Family[] = [
   { id: 'decisions', name: 'Decisions and text', line: 'sky' },
   { id: 'branching', name: 'Branching out', line: 'green' },
   { id: 'memory', name: 'Time and memory', line: 'orchid' },
+  {
+    id: 'apps',
+    name: 'What breaks in real apps',
+    line: 'rose',
+    intro: 'An app can get every algorithm right and still charge somebody twice, or show them another person’s notes. This is what to look for in code that AI wrote for you.',
+    chapter: { title: 'Ready for the real world', description: 'Functions in this project that deal with what breaks in real apps.' },
+  },
 ];
 
 interface PatternShape {
@@ -51,9 +65,20 @@ interface PatternShape {
       /** Wrong answers for "what does this return?" that say more than the ones made automatically */
       wrong?: readonly { text: string; note: string }[];
     }[];
+    /** A mistake that's easy to make here, for a question about what happens then */
+    mistake?: {
+      /** The line that's forgotten */
+      line: string;
+      /** What's there instead, if it isn't left out altogether */
+      instead?: string;
+      /** What that means for the people who use the app */
+      meaning: string;
+    };
   };
-  /** LeetCode problems that use it, easiest first, and what each has to do with the idea */
+  /** LeetCode problems that use it, easiest first, and what each has to do with the idea. There may be none. */
   problems: readonly (readonly [number: number, link: string])[];
+  /** How to find out whether an app of their own deals with it */
+  tryIt?: string;
 }
 
 const patterns = [
@@ -1438,6 +1463,393 @@ cart.total();`,
       [1396, 'Remember who is still on the way'],
       [706, 'Build the lookup table itself'],
     ],
+  },
+  /* ── What breaks in real apps ───────────────────────────────────── */
+  {
+    id: 'batch-loading',
+    family: 'apps',
+    name: 'Asking once for everything',
+    does: 'goes to the database once for a whole list, instead of once for each item',
+    what: 'Collect the ids of everything you need first. Then ask for all of them together, and hand out what comes back.',
+    spot: 'A query with a list in it, such as `in: ids` or `WHERE id IN (…)`. Its opposite is just as easy to spot: a query or a `fetch` inside a loop.',
+    why: 'Every trip to the database takes a few milliseconds. For a page of 100 posts, one trip per author means 101 trips. This way it’s two.',
+    cost: 'Two trips, no matter how long the list is, and the memory for what comes back.',
+    pitfall: 'Putting the query inside the loop, because “for each post, get its author” is how you’d say it. With ten rows on your own computer, nobody notices.',
+    example: {
+      code: `// Stands in for a real database
+const table = [{ id: 1, name: "Ana" }, { id: 2, name: "Bo" }, { id: 3, name: "Cleo" }];
+let trips = 0;
+function findUsers({ where }) {
+  trips++;
+  return table.filter((user) => where.id.in.includes(user.id));
+}
+
+function authorsOf(posts) {
+  const ids = [...new Set(posts.map((post) => post.by))];
+  const users = findUsers({ where: { id: { in: ids } } });
+  const names = new Map(users.map((user) => [user.id, user.name]));
+  return posts.map((post) => names.get(post.by));
+}`,
+      mistake: {
+        line: 'return posts.map((post) => names.get(post.by));',
+        instead: 'return users.map((user) => user.name);',
+        meaning: 'A database gives each person once, and in its own order. So now it says that Ana wrote what Bo wrote.',
+      },
+      samples: [
+        { call: 'authorsOf([{ by: 2 }, { by: 1 }, { by: 2 }])', label: 'Three posts by two people' },
+        {
+          call: `authorsOf([{ by: 2 }, { by: 1 }, { by: 2 }, { by: 3 }]);
+trips;`,
+          label: 'Four posts. How often does it go to the database?',
+          wrong: [
+            { text: '4', note: 'That’s one trip for each post, which is what a query inside a loop would do.' },
+            { text: '3', note: 'That’s one trip for each person. It asks for all of them at once.' },
+            { text: '2', note: 'The posts were there already, so the only trip is for the authors.' },
+          ],
+        },
+      ],
+    },
+    problems: [
+      [1378, 'One query that brings the matching rows along'],
+      [175, 'The same, when some of them have no match'],
+      [2722, 'What comes after the query: put two lists together by id'],
+    ],
+    tryIt: 'Most database libraries can print every query they send. Turn that on and open a page with a list. If the same query shows up once for each row, it’s asking inside a loop.',
+  },
+  {
+    id: 'error-handling',
+    family: 'apps',
+    name: 'When it goes wrong',
+    does: 'expects that something can fail, and decides what happens then',
+    what: 'Ask what can fail. Then decide what should happen: tell the person, use something else, or stop. What counts is that it doesn’t fail in silence.',
+    spot: 'A `catch` that does something useful with the error, and a check of `response.ok` after a `fetch`.',
+    why: 'Connections drop, files go missing and servers get busy. Without this, people see an empty page, or “Saved” when nothing was.',
+    cost: 'Next to nothing while things go well. The work is in deciding what people should see when they don’t.',
+    pitfall: 'An empty `catch`: the error is gone, and with it every hint at what happened. And `fetch` has a trap of its own, because it doesn’t fail when the server answers with an error.',
+    example: {
+      code: `async function save(draft, send) {
+  try {
+    const response = await send(draft);
+    if (!response.ok) throw new Error("the server said " + response.status);
+    return "Saved";
+  } catch (error) {
+    return "Not saved: " + error.message;
+  }
+}`,
+      mistake: {
+        line: 'if (!response.ok) throw new Error("the server said " + response.status);',
+        meaning: 'Somebody thinks that their text is safe, and it’s gone.',
+      },
+      samples: [
+        { call: 'save("Hi", async () => ({ ok: true, status: 200 }))', label: 'It works' },
+        {
+          call: `save("Hi", async () => {
+  throw new Error("no connection");
+});`,
+          label: 'There’s no answer at all',
+          wrong: [
+            { text: 'An error: no connection', note: 'That’s what `send` throws, but the `catch` keeps it from going any further.' },
+            { text: '"Saved"', note: 'The error skips the rest of the `try`, so line 5 never runs.' },
+            { text: '"Not saved: the server said undefined"', note: 'Without an answer, the code never gets to line 4.' },
+          ],
+        },
+        { call: 'save("Hi", async () => ({ ok: false, status: 500 }))', label: 'There’s an answer, but it isn’t good news' },
+      ],
+    },
+    problems: [
+      [2704, 'Say what went wrong in the error itself'],
+      [2726, 'Some input has to fail, and not give a wrong answer'],
+      [2637, 'Turn waiting forever into an error'],
+    ],
+    tryIt: 'Fill in a form, turn off your Wi-Fi, and save it. Does the app say that it didn’t work? And is what you typed still there?',
+  },
+  {
+    id: 'race-condition',
+    family: 'apps',
+    name: 'Who gets there first',
+    does: 'keeps things that happen at the same time from getting in each other’s way',
+    what: 'When two things run at once, either one can finish first. So check that an answer is still wanted before you use it, or let only one in at a time.',
+    spot: 'A number or a flag that is checked after an `await`, an `AbortController`, a lock, or `FOR UPDATE` in a query.',
+    why: 'You type “ca”, then “cat”. If the answer for “ca” takes longer, it comes in last, and the page shows the wrong results.',
+    cost: 'One more check. A lock costs more, because everybody else has to wait for it.',
+    pitfall: 'Trusting that it works on your own computer. There, answers come back fast and in order, and nobody else is using the app.',
+    example: {
+      code: `// Stands in for a server. The shorter the word, the longer it takes.
+const search = (text) =>
+  new Promise((done) => setTimeout(() => done("Results for " + text), 600 / text.length));
+
+let latest = 0;
+let shown = "Nothing yet";
+
+async function onType(text) {
+  const turn = ++latest;
+  const results = await search(text);
+  if (turn !== latest) return;
+  shown = results;
+}`,
+      mistake: {
+        line: 'if (turn !== latest) return;',
+        meaning: 'The search box says “cat”, and the results are for “ca”.',
+      },
+      samples: [
+        {
+          call: `Promise.all([onType("ca"), onType("cat")])
+  .then(() => shown);`,
+          label: 'The answer for “ca” comes in last',
+          wrong: [
+            { text: '"Results for ca"', note: 'That answer does come in last, but a newer search has begun by then.' },
+            { text: '"Nothing yet"', note: 'Only the older answer is thrown away. The newest one is shown.' },
+            { text: 'undefined', note: 'That’s what `onType` gives back. The last line asks for `shown`.' },
+          ],
+        },
+        {
+          call: `Promise.all([onType("cat"), onType("ca")])
+  .then(() => shown);`,
+          label: 'The other way round: a letter is deleted',
+        },
+      ],
+    },
+    problems: [
+      [1114, 'Three things that start at once, and have to happen in order'],
+      [1115, 'Two loops that have to take turns'],
+    ],
+    tryIt: 'Open the developer tools of your browser and set the network to slow. Search for something, and change the search before the results are in. Which results stay?',
+  },
+  {
+    id: 'owner-check',
+    family: 'apps',
+    name: 'Is this yours?',
+    does: 'checks that something belongs to whoever asks for it',
+    what: 'The id in a link says which note is meant, and not who may read it. So compare its owner with the person who is signed in, every time.',
+    spot: 'Something like `if (note.userId !== user.id)` right after a lookup, or a query that asks for the id and the owner together.',
+    why: 'Change `/notes/41` to `/notes/42` in the address, and without this check you’re reading somebody else’s note.',
+    cost: 'One comparison. If the owner is part of the query, not even that.',
+    pitfall: 'Only checking that somebody is signed in, or only hiding the button. Anyone can send the request without your page.',
+    example: {
+      code: `const notes = {
+  41: { owner: "ana", text: "Buy milk" },
+  42: { owner: "bo", text: "Plan a surprise for Ana" },
+};
+
+function readNote(id, user) {
+  const note = notes[id];
+  if (!note) return "Not found";
+  if (note.owner !== user) return "Not found";
+  return note.text;
+}`,
+      mistake: {
+        line: 'if (note.owner !== user) return "Not found";',
+        meaning: 'So much for the surprise. Anyone could read every note, just by trying other numbers.',
+      },
+      samples: [
+        { call: 'readNote(41, "ana")', label: 'A note of their own' },
+        {
+          call: 'readNote(42, "ana")',
+          label: 'A note that belongs to somebody else',
+          wrong: [
+            { text: '"Plan a surprise for Ana"', note: 'That’s what the note says, but it’s Bo’s.' },
+            { text: '"Buy milk"', note: 'That’s in note 41.' },
+            { text: '"bo"', note: 'It compares the owner. It doesn’t tell who it is.' },
+          ],
+        },
+        { call: 'readNote(43, "ana")', label: 'A note that doesn’t exist gets the same answer' },
+      ],
+    },
+    // Nothing on LeetCode has users who may see some things and not others
+    problems: [],
+    tryIt: 'Make two accounts. Sign in with the second one, and open a link to something that belongs to the first one. It should look just like a link to something that doesn’t exist.',
+  },
+  {
+    id: 'missing-values',
+    family: 'apps',
+    name: 'What if it’s missing?',
+    does: 'has an answer ready for when something isn’t there',
+    what: 'Before you use something, ask what happens if it isn’t there, or if the list is empty. Then choose: a value that stands in for it, a message, or leaving early.',
+    spot: '`?.` and `??`, and checks such as `if (!user)` or `if (list.length === 0)`.',
+    why: 'New users have no picture, no orders and sometimes no name. Code that was only tried with complete data breaks for them first.',
+    cost: 'A check for each thing that can be missing.',
+    pitfall: 'A stand-in that hides the problem. With `price ?? 0`, something without a price is sold for nothing.',
+    example: {
+      code: `function greet(user) {
+  const name = user?.name ?? "there";
+  const lastVisit = user?.visits?.at(-1);
+  if (!lastVisit) return "Hi " + name + "!";
+  return "Hi " + name + ", you were last here on " + lastVisit;
+}`,
+      mistake: {
+        line: 'if (!lastVisit) return "Hi " + name + "!";',
+        meaning: 'That’s how the app would greet everyone who’s new.',
+      },
+      samples: [
+        { call: 'greet({ name: "Ana", visits: ["Monday", "Friday"] })', label: 'Everything is there' },
+        {
+          call: 'greet(undefined)',
+          label: 'Nobody is signed in',
+          wrong: [
+            { text: 'An error: cannot read property \'name\' of undefined', note: 'That’s what `user.name` would do. With `user?.name`, it’s just missing.' },
+            { text: '"Hi undefined!"', note: 'It would say that without `?? "there"`.' },
+          ],
+        },
+        { call: 'greet({ name: "Bo", visits: [] })', label: 'Somebody new, with an empty list' },
+      ],
+    },
+    problems: [
+      [2619, 'Decide what an empty list should give'],
+      [2727, 'Tell what is empty from what isn’t'],
+      [2705, 'Take out everything that’s missing, however deep it is'],
+    ],
+    tryIt: 'Make a new account and open every page before you fill anything in. Wherever it says `undefined`, `NaN` or “Invalid Date”, there’s a check to add.',
+  },
+  {
+    id: 'transaction',
+    family: 'apps',
+    name: 'All or nothing',
+    does: 'makes several changes that either all happen or not at all',
+    what: 'Put the changes that belong together in one transaction. If one of them fails, the others are undone, as if nothing had happened.',
+    spot: '`$transaction`, `BEGIN` and `COMMIT`, or `@Transactional`, around two or more changes.',
+    why: 'Sending money takes two changes: less in one account, more in another. If the second one fails, the money is gone.',
+    cost: 'Others may have to wait until it’s done. So keep slow things, like sending an email, out of it.',
+    pitfall: 'Two changes in a row without one. It works in every test, until something fails right between them. Or using `db` inside instead of `tx`, because then that change isn’t part of it.',
+    example: {
+      code: `let accounts = { ana: 50, bo: 20 };
+
+// Stands in for a real database: nothing counts before the last line
+function transaction(work) {
+  const tx = { ...accounts };
+  work(tx);
+  accounts = tx;
+}
+
+function send(sender, receiver, amount) {
+  transaction((tx) => {
+    tx[sender] -= amount;
+    if (!(receiver in tx)) throw new Error("No such account");
+    tx[receiver] += amount;
+  });
+  return accounts;
+}`,
+      mistake: {
+        line: 'tx[sender] -= amount;',
+        instead: 'accounts[sender] -= amount;',
+        meaning: 'That change goes around the transaction, so it isn’t undone. Ana has paid, and nobody got the money.',
+      },
+      samples: [
+        { call: 'send("ana", "bo", 10)', label: 'Both changes work' },
+        {
+          call: `try {
+  send("ana", "cleo", 10);
+} catch {
+  // “No such account”
+}
+accounts;`,
+          label: 'The second change can’t work',
+        },
+      ],
+    },
+    problems: [
+      [2043, 'A transfer that can’t go through changes nothing'],
+      [2241, 'Work out the whole withdrawal before you take anything'],
+    ],
+    tryIt: 'On your own computer, put `throw new Error("stop")` between two changes that belong together, and run it. Then look in the database. Is the first change still there?',
+  },
+  {
+    id: 'idempotency',
+    family: 'apps',
+    name: 'Not twice',
+    does: 'makes sure that asking twice doesn’t do it twice',
+    what: 'Give every request an id. Before doing the work, check whether that id has been dealt with already. If it has, give the same answer again.',
+    spot: 'An idempotency key, an event id that is looked up first, `ON CONFLICT DO NOTHING`, or `if (isSending) return;`.',
+    why: 'People click twice. Apps try again when the connection drops. And services like Stripe send a message again if they aren’t sure that you got it.',
+    cost: 'One lookup per request, and a place to keep the ids.',
+    pitfall: 'Only turning off the button. The same request can still come in twice, for example when the app tries again.',
+    example: {
+      code: `const orders = new Map();
+let charged = 0;
+
+function checkout(requestId, amount) {
+  if (orders.has(requestId)) return orders.get(requestId);
+  charged += amount;
+  const order = { number: orders.size + 1, amount };
+  orders.set(requestId, order);
+  return order;
+}`,
+      mistake: {
+        line: 'if (orders.has(requestId)) return orders.get(requestId);',
+        meaning: 'Somebody ordered once and paid twice.',
+      },
+      samples: [
+        {
+          call: `checkout("r1", 30);
+checkout("r1", 30);
+charged;`,
+          label: 'A double click sends the same request twice',
+          wrong: [
+            { text: '60', note: 'That’s what a double click costs when nobody looks at the id.' },
+            { text: '0', note: 'The first request does take the money. Only the second one doesn’t.' },
+            { text: '{ number: 1, amount: 30 }', note: 'That’s what both calls return. The last line asks for something else.' },
+          ],
+        },
+        {
+          call: `checkout("r1", 30);
+checkout("r2", 30);`,
+          label: 'Two orders that happen to cost the same',
+        },
+      ],
+    },
+    problems: [
+      [2666, 'Only the first call does anything'],
+      [2623, 'The same question again gets the answer from before'],
+    ],
+    tryIt: 'Press a button that saves or sends something twice, as fast as you can. Then count how many there are.',
+  },
+  {
+    id: 'pagination',
+    family: 'apps',
+    name: 'A page at a time',
+    does: 'hands out a long list one page at a time',
+    what: 'Ask for a fixed number of items, starting where the page before ended. Asking for one more than you show tells you whether there’s a next page.',
+    spot: '`skip` and `take`, `LIMIT` and `OFFSET`, `(page - 1) * size`, or a cursor that says where the next page starts.',
+    why: 'A list of 20 rows can have 200,000 a year later. Loading all of them to show the first 20 makes the page slow, and one day it won’t load at all.',
+    cost: 'Only the rows of one page. But to skip rows, the database still has to go past them, so page 5,000 is slow. With a cursor it isn’t.',
+    pitfall: 'Leaving out the order. Without an `ORDER BY`, the same row can turn up on two pages, and another one on none.',
+    example: {
+      code: `// Stands in for a real database
+const db = {
+  messages: ["hi", "hello", "lunch?", "sure", "at noon?", "ok"],
+  find({ skip, take }) {
+    return db.messages.slice(skip, skip + take);
+  },
+};
+
+function getPage(page, size) {
+  const rows = db.find({ skip: (page - 1) * size, take: size + 1 });
+  const hasMore = rows.length > size;
+  return { items: rows.slice(0, size), hasMore };
+}`,
+      mistake: {
+        line: 'const rows = db.find({ skip: (page - 1) * size, take: size + 1 });',
+        instead: 'const rows = db.find({ skip: (page - 1) * size, take: size });',
+        meaning: 'So nobody would ever see a button for the next page.',
+      },
+      samples: [
+        { call: 'getPage(1, 4)', label: 'The first page' },
+        { call: 'getPage(2, 4)', label: 'The last page isn’t full' },
+        {
+          call: 'getPage(2, 3)',
+          label: 'The last page is just full',
+          wrong: [
+            { text: '{ items: ["sure", "at noon?", "ok"], hasMore: true }', note: 'The page is full, but it asked for a 4th row, and there wasn’t one.' },
+            { text: '{ items: ["lunch?", "sure", "at noon?"], hasMore: true }', note: 'Page 1 has the first three, so page 2 starts with the 4th.' },
+          ],
+        },
+      ],
+    },
+    problems: [
+      [2677, 'Cut a list into pages'],
+      [176, 'Skip one row and take one'],
+      [177, 'Skip as many rows as you’re told, then take one'],
+    ],
+    tryIt: 'On your own computer, fill a table with 10,000 made-up rows and open the page that lists them. If it gets slow, it’s loading all of them.',
   },
 ] as const satisfies readonly PatternShape[];
 

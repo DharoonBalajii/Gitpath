@@ -12,6 +12,7 @@ import { logger } from '../logger';
 import { nameOf } from '../logic/code/name';
 import type { LogicTarget } from '../logic/code/select';
 import { FAMILIES, patternById } from '../logic/patterns/catalogue';
+import { inText } from '../logic/patterns/names';
 import { OUTLINE } from '../lessons/prompts';
 import { outlineSchema, type Outline } from '../lessons/schemas';
 import type { RepositoryGraph } from '../types/index';
@@ -136,10 +137,9 @@ const MORE = { title: 'More logic from this project', description: 'Functions th
 
 /** One module for each family of ideas that was found. */
 export function planWithoutAI({ targets, project, graph }: OutlineInput): PlannedCourse {
-  const modules = FAMILIES.map((family) => ({
-    title: family.name,
-    description: `Functions in this project that belong to “${family.name.toLowerCase()}”.`,
-    lessons: targets.filter((t) => patternById(t.patterns[0]!.id).family === family.id).map(logicLesson),
+  const modules = FAMILIES.map(({ id, name, chapter }) => ({
+    ...(chapter ?? { title: name, description: `Functions in this project that belong to “${name.toLowerCase()}”.` }),
+    lessons: targets.filter((t) => patternById(t.patterns[0]!.id).family === id).map(logicLesson),
   })).filter((module) => module.lessons.length > 0);
   return {
     title: `The logic of ${project.name.split('/').at(-1)}`,
@@ -170,7 +170,7 @@ function titleOf(target: LogicTarget): string {
   const own = nameOf(target);
   if (!main) return own ? `What ${own} does` : 'What this code does';
   const { name } = patternById(main.id);
-  return own ? `${name.replace(/\?$/, '')} in ${own}` : name;
+  return own ? `${inText(name)} in ${own}` : name;
 }
 
 /* ── What the AI gets to see ───────────────────────────────────────── */

@@ -7,13 +7,22 @@ export const MAX_QUESTION_LENGTH = 2000;
 /** How many questions /api/tutor answers for one person in an hour */
 export const QUESTIONS_PER_HOUR = 20;
 
+interface StarterLesson {
+  title: string;
+  files: string[];
+  concepts: string[];
+  functionName?: string;
+  /** The function keeps something from going wrong, and that isn't what LeetCode problems are about */
+  isSafeguard?: boolean;
+}
+
 /** Three questions to start with. A lesson about one function has better ones than one about files. */
-export function starterQuestions(lesson: { title: string; files: string[]; concepts: string[]; functionName?: string }): string[] {
+export function starterQuestions(lesson: StarterLesson): string[] {
   if (lesson.functionName) {
     return [
       `Can you walk me through ${lesson.functionName} with an example?`,
       'Why is it done this way, and what else would work?',
-      'Which LeetCode problem should I try after this?',
+      lesson.isSafeguard ? 'What could go wrong if this wasn’t there?' : 'Which LeetCode problem should I try after this?',
     ];
   }
   const [file] = lesson.files;
